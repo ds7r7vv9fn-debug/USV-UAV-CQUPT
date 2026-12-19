@@ -1,0 +1,38 @@
+{
+  "udpBind": "127.0.0.1",
+  "udpPort": 14555,
+  "httpBind": "127.0.0.1",
+  "httpPort": 18089,
+  "sourceSystem": 254,
+  "sourceComponent": 190,
+  "devices": [
+    {
+      "deviceCode": "uav-01",
+      "displayName": "无人机 1",
+      "systemId": 1,
+      "componentId": 1,
+      "type": "UAV",
+      "peerHost": "127.0.0.1",
+      "peerPort": 14551,
+      "commands": [],
+      "videoUrl": "",
+      "missionReadEnabled": true,
+      "missionUploadEnabled": true,
+      "missionExecutionEnabled": true,
+      "gcsHeartbeatEnabled": true
+    },
+    {
+      "deviceCode": "usv-01",
+      "displayName": "无人船 1",
+      "systemId": 1,
+      "componentId": 1,
+      "type": "USV",
+      "peerHost": "127.0.0.1",
+      "peerPort": 14552,
+      "commands": [],
+      "videoUrl": "",
+      "missionReadEnabled": true,
+      "missionUploadEnabled": false
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "gnssPort": 18096,
+  "spectrumWifi": {
+    "host": "172.20.10.5",
+    "port": 18786,
+    "source": "172.20.10.9",
+    "token": ""
+  }
+}
