@@ -243,7 +243,8 @@ onBeforeUnmount(() => { disposed = true; clearInterval(timer) })
 </script>
 
 <template>
-  <section v-if="auth.user?.role === 'ADMIN'" class="usv-mission" aria-label="无人船航点下发">
+  <section v-if="auth.user?.role === 'ADMIN'" class="usv-mission" aria-label="无人船航点下发"
+    :class="{ 'action-in-progress': pending || confirmation !== undefined || armConfirming || startConfirming }">
     <h2>无人船航点下发</h2>
     <ul class="preflight" aria-label="下水前检查">
       <li>飞控心跳 · {{ heartbeat ? '在线' : '离线或超时' }}</li>
@@ -251,7 +252,7 @@ onBeforeUnmount(() => { disposed = true; clearInterval(timer) })
       <li>船端任务接口 · {{ status?.online ? '在线' : statusError || '正在检查' }}</li>
       <li>当前航线 · {{ currentDraftVerified ? '已回读确认' : '未回读确认' }}</li>
     </ul>
-    <p v-if="status?.online">
+    <p v-if="status?.online" class="usv-live">
       飞控 {{ status.mode }} · {{ armed ? "已解锁" : "已上锁" }} · 已存 {{ status.storedItems == null ? '—' : Math.max(0, status.storedItems - 1) }} 个任务项
       <span v-if="status.mode === 'AUTO'"> · 当前航点 {{ status.current ?? '—' }} · 最近到达 {{ status.reached ?? '—' }}</span>
     </p>
@@ -292,10 +293,16 @@ onBeforeUnmount(() => { disposed = true; clearInterval(timer) })
 </template>
 
 <style scoped>
-.usv-mission { margin-top: 14px; padding-top: 14px; border-top: 1px solid #424b50; font-size: 12px; }
+.usv-mission { font-size: 12px; padding: 10px; border-radius: 8px; border: 1px solid #c7d7ff; background: #f4f7ff; overflow-wrap: anywhere; }
+.task-collapsed:not(.action-in-progress) > :not(.usv-live, [role=status]),
+.task-collapsed:not(.action-in-progress):not(:has(.usv-live, [role=status])) { display: none; }
+.usv-mission p { margin: 4px 0; }
+.usv-mission button { margin-block: 3px; }
 .usv-mission h2 { margin: 0 0 8px; font-size: 14px; }
-.usv-mission p, .preflight { line-height: 1.6; color: #b6bec5; }
-.preflight { padding-left: 16px; }
-.usv-mission button { margin-right: 6px; padding: 7px 10px; border-radius: 5px; border: 1px solid #635438; color: #ffdc9a; background: #302a22; }
-.usv-mission button:disabled { opacity: .45; }
+.usv-mission p, .preflight { line-height: 1.6; color: var(--ui-muted); }
+.preflight { list-style: none; margin: 0 0 6px; padding: 6px 8px; background: var(--ui-panel); border-radius: 5px; }
+.usv-mission button { margin-right: 6px; padding: 7px 10px; border-radius: 5px; border: 1px solid #bdd0ff; color: var(--ui-blue); background: var(--ui-selected); }
+
+.usv-mission :is(.arm-confirmation, .start-confirmation) { color: var(--ui-warn); }
+.usv-mission div > button:first-of-type:enabled { color: var(--ui-danger); background: #fff0f1; border-color: #f2adb5; }
 </style>

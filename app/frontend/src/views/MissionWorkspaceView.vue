@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { localEdition } from '@/portable/edition'
+import ContextHelp from '@/components/common/ContextHelp.vue'
 import {
   computed,
   onActivated,
@@ -32,13 +34,12 @@ import { useTrajectoryStore } from '@/stores/trajectory'
 import { useUnityBridgeStore } from '@/stores/unityBridge'
 import { useUnityViewportStore } from '@/stores/unityViewport'
 import {
-  algorithmFrameToTrajectoryFrame,
   isRealtimeEnvelopeApplicable,
-  isPoseBatchLive,
   mergeAuthoritativeFrame,
 } from '@/services/realtimeTrajectoryAdapter'
 import type { AlgorithmRuntimeFrame, Mission, MissionDetail } from '@/types/mission'
-import type { RuntimeNode } from '@/types/monitoring'
+import { algorithmDisplay, observationCodes, verifiedOnlineCount, type AlgorithmFrameState } from '@/utils/missionDisplay'
+import { overviewPoseStatus } from '@/utils/overviewStatus'
 
 const route = useRoute()
 const missionStore = useMissionStore()
@@ -53,10 +54,9 @@ const unityViewportStore = useUnityViewportStore()
 
 const detail = ref<MissionDetail | null>(null)
 const selectedDeviceCode = ref('')
-const loading = ref(true)
+const loading = ref(!localEdition)
 const algorithmFrame = ref<AlgorithmRuntimeFrame | null>(null)
 const algorithmPolling = ref(false)
-type AlgorithmFrameState = 'WAITING_FIRST_FRAME' | 'NO_RUNTIME' | 'POLL_FAILED' | 'HISTORY_UNAVAILABLE' | 'LIVE'
 const algorithmFrameState = ref<AlgorithmFrameState>('WAITING_FIRST_FRAME')
 
 const unityChannel = computed(() => unityBridgeStore.channels.MISSION_CENTER)
@@ -67,21 +67,20 @@ const activeRun = computed(() => ['RUNNING', 'PAUSED'].includes(activeMission.va
 const terminalRun = computed(() =>
   ['CANCELLED', 'COMPLETED', 'FAILED'].includes(detail.value?.currentRun?.status ?? activeMission.value?.status ?? ''),
 )
-const algorithmFrameStatusText = computed(() => ({
-  WAITING_FIRST_FRAME: '等待算法首帧',
-  NO_RUNTIME: '当前 RUN 无算法运行实例',
-  POLL_FAILED: '算法帧轮询失败',
-  HISTORY_UNAVAILABLE: '算法历史帧不可用',
-  LIVE: '算法帧实时',
-})[algorithmFrameState.value])
 const workspaceRuntimeState = computed(() => realMissionRuntimeStore.runtimeState)
-const rosOnline = computed(() =>
-  realtimeStore.connected && isPoseBatchLive(realtimeStore.poseBatch, poseFreshnessNow.value),
-)
-const onlineVehicleCount = computed(() =>
-  runtimeNodes.value.filter(node => node.status === 'ONLINE').length,
-)
+const lastFrameArrival = ref<number | null>(null)
+const algorithmFrameStatusText = computed(() => localEdition ? '本地浏览' : algorithmDisplay(
+  algorithmFrameState.value, lastFrameArrival.value, poseFreshnessNow.value, currentRunId.value !== null,
+  activeMission.value?.status === 'RUNNING', terminalRun.value || !!algorithmFrame.value?.terminalStatus,
+))
+const rosStatus = computed(() => overviewPoseStatus(
+  applicablePoseBatch.value, realtimeStore.connected, Math.max(poseFreshnessNow.value, Date.now()), observationCodes,
+))
+const onlineVehicleCount = computed(() => monitoringStore.error ? null :
+  verifiedOnlineCount(monitoringStore.nodes, monitoringStore.observedAt, poseFreshnessNow.value))
 const statusLabel = computed(() => {
+  if (localEdition) return '未连接平台'
+  if (!activeMission.value && !loading.value) return '暂无任务'
   const runtimeLabels: Record<string, string> = {
     IDLE: '待执行',
     READY: '待执行',
@@ -102,10 +101,12 @@ const statusLabel = computed(() => {
   return '待执行'
 })
 const runSyncText = computed(() => {
+  if (localEdition) return '连接平台后查看任务'
+  if (!activeMission.value && !displayAlgorithmFrame.value) return '暂无任务数据'
   if (!detail.value?.currentRun) return mergedAuthoritativeFrame.value?.mode === 'OBSERVATION_ONLY'
     ? 'OBSERVATION_2D_ONLY_NO_RUN'
     : '等待创建 RUN'
-  return `RUN ${detail.value.currentRun.runNo} · 同步帧 ${displayAlgorithmFrame.value?.sequence ?? 0}`
+  return `RUN ${detail.value.currentRun.runNo} · 同步帧 ${displayAlgorithmFrame.value?.sequence ?? '—'}`
 })
 
 let algorithmPollTimer: number | null = null
@@ -138,42 +139,19 @@ const mergedAuthoritativeFrame = computed(() => mergeAuthoritativeFrame(
   { missionId: activeMission.value?.id, runId: currentRunId.value },
 ))
 
-const trajectoryFrame = computed(() =>
-  algorithmFrameToTrajectoryFrame(mergedAuthoritativeFrame.value),
-)
-const displayAlgorithmFrame = mergedAuthoritativeFrame
-
-const runtimeNodes = computed<RuntimeNode[]>(() => {
-  const frame = trajectoryFrame.value
-  if (!frame) {
-    return monitoringStore.nodes.filter(node => node.type === 'UAV' || node.type === 'USV')
-  }
-  return frame.agents
-    .filter(agent => agent.type === 'UAV' || agent.type === 'USV')
-    .map((agent, index) => {
-      const existing = monitoringStore.nodes.find(
-        node => node.code.toLowerCase() === agent.code.toLowerCase(),
-      )
-      return {
-        id: existing?.id ?? -(index + 1),
-        code: agent.code,
-        name: existing?.name ?? `协同${agent.type === 'UAV' ? '无人机' : '无人艇'} ${agent.code.replace(/[^0-9]/g, '')}`,
-        type: agent.type as 'UAV' | 'USV',
-        status: 'ONLINE',
-        host: null,
-        port: null,
-        endpoint: frame.coordinateSystem === 'ROS_ENU' ? 'ros-gateway-v1://pose-batch' : 'unity://mission-center',
-        rosNamespace: null,
-        lastHeartbeatAt: new Date(frame.receivedAt).toISOString(),
-        heartbeatAgeSeconds: Math.max(0, Math.round((Date.now() - frame.receivedAt) / 1000)),
-        source: frame.coordinateSystem === 'ROS_ENU' ? 'ROS_GATEWAY_V1' : 'UNITY_WEBGL',
-        instanceId: unityViewportStore.missionInstanceId,
-        positionX: agent.x,
-        positionY: agent.y,
-        positionZ: agent.z,
-        detail: agent.state,
-      }
-    })
+// The adapter also emits an empty observation envelope to keep the Unity
+// bridge in sync. It is not a received frame or evidence of an online vehicle.
+const displayAlgorithmFrame = computed(() => {
+  const frame = mergedAuthoritativeFrame.value
+  if (frame?.mode === 'OBSERVATION_ONLY' && !frame.agents.length && !frame.targets.length) return null
+  return frame
+})
+const trajectoryLabel = computed(() => {
+  if (localEdition) return '本地浏览'
+  const frame = displayAlgorithmFrame.value
+  if (!frame) return '暂无轨迹'
+  if (frame.mode === 'ALGORITHM_MERGED') return '算法与观测轨迹'
+  return rosStatus.value.count ? '观测轨迹' : '观测轨迹 · 未确认实机'
 })
 
 function queryNumber(value: unknown) {
@@ -183,6 +161,7 @@ function queryNumber(value: unknown) {
 
 function clearRunFrames() {
   algorithmFrame.value = null
+  lastFrameArrival.value = null
   algorithmFrameState.value = 'WAITING_FIRST_FRAME'
   loadedScenarioKey = ''
   unityPoseSequence = 0
@@ -247,6 +226,7 @@ function ingestAlgorithmFrame(frame: AlgorithmRuntimeFrame) {
   if (frame.runId !== currentRunId.value) return
   if (algorithmFrame.value && frame.sequence <= algorithmFrame.value.sequence) return
   algorithmFrame.value = frame
+  lastFrameArrival.value = Date.now()
 }
 
 async function pollAlgorithmFrames() {
@@ -330,6 +310,7 @@ async function loadMissionWorkspace(
 }
 
 async function refreshWorkspace(resumePolling = true) {
+  if (localEdition) return
   loading.value = true
   try {
     await Promise.all([
@@ -345,7 +326,10 @@ async function refreshWorkspace(resumePolling = true) {
     const mission = routedMission
       ?? openMission
       ?? missionStore.records[0]
-    if (!mission) throw new Error('暂无可观测的任务数据')
+    if (!mission) {
+      if (missionStore.error) throw new Error(missionStore.error)
+      return
+    }
     await loadMissionWorkspace(mission, queryRunId, resumePolling)
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '任务中心加载失败')
@@ -442,9 +426,9 @@ onBeforeUnmount(() => {
   <ConsoleLayout title="协同态势" eyebrow="COOPERATIVE SITUATION" :show-refresh="false">
     <template #actions>
       <div class="mission-health">
-        <span><i :class="{ online: rosOnline }" />ROS {{ rosOnline ? '在线' : '离线' }}</span>
-        <span><i :class="{ online: algorithmFrameState === 'LIVE' }" />{{ algorithmFrameStatusText }}</span>
-        <span><i :class="{ online: onlineVehicleCount >= 6 }" />真实设备 {{ onlineVehicleCount }}/6</span>
+        <span><i :class="{ online: rosStatus.count > 0 }" />ROS {{ localEdition ? '未接入' : rosStatus.label }}</span>
+        <span><i :class="{ online: algorithmFrameStatusText === '算法帧更新中' }" />{{ algorithmFrameStatusText }}</span>
+        <span><i :class="{ online: onlineVehicleCount === observationCodes.length }" />{{ onlineVehicleCount === null ? '实机未确认' : '实机在线 ' + onlineVehicleCount + '/' + observationCodes.length }}</span>
       </div>
     </template>
 
@@ -453,10 +437,16 @@ onBeforeUnmount(() => {
         <header class="run-toolbar">
           <div class="mission-identity">
             <small>{{ activeMission?.code ?? 'MISSION' }} · RUN {{ detail?.currentRun?.runNo ?? '--' }}</small>
-            <strong>{{ activeMission?.name ?? '任务中心运行工作台' }}</strong>
+            <strong :title="activeMission?.name">{{ activeMission?.name ?? '任务中心运行工作台' }}</strong>
           </div>
-          <div class="situation-view-label"><Layers3 :size="16" />二维轨迹 · 真实任务RUN实时数据</div>
-          <span class="run-sync"><i />{{ runSyncText }}</span>
+          <div class="situation-view-label">
+            <Layers3 :size="16" />{{ trajectoryLabel }}
+            <ContextHelp title="协同态势说明">
+              <p><strong>查看设备</strong>点击轨迹中的设备，查看其东向、北向位置和航向。最小间距采用二维水平距离。</p>
+              <p><strong>运行状态</strong>{{ runSyncText === 'OBSERVATION_2D_ONLY_NO_RUN' ? '仅观察，当前没有运行批次' : runSyncText }}。RUN 表示任务的运行批次，设备在线状态和算法帧状态分别显示。</p>
+            </ContextHelp>
+          </div>
+          <span class="run-sync" :title="runSyncText"><i />{{ runSyncText === 'OBSERVATION_2D_ONLY_NO_RUN' ? '仅观察 · 未运行' : runSyncText }}</span>
           <em class="read-only-badge" :class="activeMission?.status.toLowerCase()">{{ statusLabel }}</em>
         </header>
 
@@ -464,6 +454,8 @@ onBeforeUnmount(() => {
           <AlgorithmTrajectoryMap
             :frame="displayAlgorithmFrame"
             :algorithm-status-text="algorithmFrameStatusText"
+            :empty-label="localEdition ? '连接平台后查看轨迹' : '暂无有效轨迹'"
+            :updating="algorithmFrameStatusText === '算法帧更新中'"
             :selected-device-code="selectedDeviceCode"
             @select="selectObservationDevice"
             @place-threat="placeThreat"
@@ -480,7 +472,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  color: #66dfd4;
+  color: var(--ui-blue);
   font-size: 11px;
   font-weight: 800;
 }
@@ -499,7 +491,7 @@ onBeforeUnmount(() => {
   height: calc(100dvh - 156px);
   min-height: 590px;
   margin: 0 auto;
-  color: #dff5f3;
+  color: var(--ui-ink);
 }
 
 .mission-entry-cover {
@@ -511,22 +503,22 @@ onBeforeUnmount(() => {
   justify-items: center;
   gap: 10px;
   min-height: 420px;
-  color: #dff8f5;
-  border: 1px solid rgba(74, 193, 202, .22);
+  color: var(--ui-ink);
+  border: 1px solid var(--ui-line);
   border-radius: 8px;
-  background: rgba(2, 16, 23, .98);
+  background: var(--ui-panel);
 }
 
 .mission-entry-cover small,
 .mission-scene-cover span {
-  color: #789da2;
+  color: var(--ui-muted);
 }
 
 .mission-loading-mark {
   width: 28px;
   height: 28px;
   border: 2px solid rgba(92, 218, 211, .2);
-  border-top-color: #5cdad3;
+  border-top-color: var(--ui-blue);
   border-radius: 50%;
   animation: mission-spin .8s linear infinite;
 }
@@ -547,6 +539,7 @@ onBeforeUnmount(() => {
 }
 
 .mission-health {
+  flex-wrap: wrap;
   gap: 9px;
 }
 
@@ -555,11 +548,11 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   padding: 7px 9px;
-  color: #92b0b3;
-  border: 1px solid rgba(77, 176, 194, .16);
+  color: var(--ui-text);
+  border: 1px solid var(--ui-line);
   border-radius: 5px;
-  background: rgba(7, 31, 41, .72);
-  font-size: 10px;
+  background: var(--ui-tile);
+  font-size: 11px;
 }
 
 .mission-health i,
@@ -568,22 +561,22 @@ onBeforeUnmount(() => {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #64797c;
+  background: var(--ui-muted);
 }
 
 .mission-health i.online,
 .run-sync i,
 .unity-badge i {
-  background: #55e7a7;
-  box-shadow: 0 0 7px rgba(85, 231, 167, .8);
+  background: var(--ui-ok);
+  box-shadow: none;
 }
 
 .algorithm-toolbar,
 .execution-card,
 .event-dock {
-  border: 1px solid rgba(76, 180, 202, .22);
+  border: 1px solid var(--ui-line);
   border-radius: 8px;
-  background: linear-gradient(145deg, rgba(5, 27, 37, .97), rgba(3, 17, 25, .97));
+  background: var(--ui-panel);
 }
 
 .algorithm-toolbar {
@@ -657,7 +650,7 @@ onBeforeUnmount(() => {
 
 .algorithm-summary em.running,
 .algorithm-summary em.paused {
-  color: #55e7a7;
+  color: var(--ui-ok);
   border-color: rgba(85, 231, 167, .35);
   background: rgba(85, 231, 167, .07);
 }
@@ -686,34 +679,35 @@ button:disabled {
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
   overflow: hidden;
+  box-shadow: var(--ui-shadow);
 }
 
 .run-toolbar {
   display: grid;
-  grid-template-columns: minmax(260px, 1fr) auto minmax(190px, .55fr) auto;
+  grid-template-columns: minmax(180px, 1fr) auto auto auto;
   align-items: center;
   gap: 12px;
-  min-height: 62px;
+  min-height: 54px;
   padding: 8px 12px;
-  border-bottom: 1px solid rgba(70, 164, 183, .18);
+  border-bottom: 1px solid var(--ui-line);
 }
 
 .read-only-badge {
   min-width: 70px;
   padding: 6px 10px;
-  color: #d9f4f0;
-  border: 1px solid #315d65;
+  color: var(--ui-text);
+  border: 1px solid var(--ui-line);
   border-radius: 4px;
-  background: #0a2630;
-  font-size: 10px;
+  background: var(--ui-tile);
+  font-size: 11px;
   font-style: normal;
   text-align: center;
 }
 
-.read-only-badge.running { color: #55e7a7; border-color: #246b57; }
-.read-only-badge.paused { color: #ffd26a; border-color: #705c29; }
+.read-only-badge.running { color: var(--ui-ok); border-color: #b9e4d3; }
+.read-only-badge.paused { color: var(--ui-warn); border-color: #f4cda2; }
 .read-only-badge.failed,
-.read-only-badge.cancelled { color: #ff7777; border-color: #75383f; }
+.read-only-badge.cancelled { color: var(--ui-danger); border-color: #f4cbd0; }
 
 .mission-identity small,
 .mission-identity strong {
@@ -721,15 +715,15 @@ button:disabled {
 }
 
 .mission-identity small {
-  color: #4bd2e5;
-  font-size: 9px;
+  color: var(--ui-blue);
+  font-size: 11px;
   letter-spacing: .04em;
 }
 
 .mission-identity strong {
   margin-top: 3px;
   overflow: hidden;
-  color: #efffff;
+  color: var(--ui-ink);
   font-size: 14px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -764,8 +758,8 @@ button:disabled {
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
-  color: #55e7a7;
-  font-size: 9px;
+  color: var(--ui-ok);
+  font-size: 11px;
 }
 
 .run-actions {
@@ -787,7 +781,7 @@ button:disabled {
   position: relative;
   min-height: 0;
   overflow: hidden;
-  background: #020f16;
+  background: var(--ui-tile);
 }
 
 .execution-stage :deep(.algorithm-map),
@@ -1141,16 +1135,16 @@ button:disabled {
     min-height: 0;
   }
 }
-.mission-workspace { max-width: none; min-height: 460px; height: max(460px, calc(100dvh - 156px)); }
+.mission-workspace { max-width: none; min-height: 624px; height: calc(100dvh - 128px); }
+@media (max-width: 1280px) { .mission-workspace { min-height: 710px; } }
+@media (max-width: 900px) { .mission-workspace { min-height: 820px; } }
 .mission-identity { min-width: 0; overflow-wrap: anywhere; }
 @container workspace (max-width: 1050px) {
-  .run-toolbar { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
-  .situation-view-label { grid-column: 1 / -1; grid-row: 2; }
+  .run-toolbar { grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; }
   .run-sync { display: none; }
 }
 @container workspace (max-width: 550px) {
-  .run-toolbar { grid-template-columns: minmax(0, 1fr); }
-  .situation-view-label { grid-row: auto; flex-wrap: wrap; }
-  .read-only-badge { justify-self: start; }
+  .run-toolbar { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; }
+  .situation-view-label { grid-column: 1 / -1; grid-row: 2; }
 }
 </style>

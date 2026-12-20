@@ -2,9 +2,10 @@
 import { Maximize2, Minimize2 } from '@lucide/vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { San60State } from '@/types/san60'
+import { localEdition } from '@/portable/edition'
 import { createView, loadPlotly, plotConfig, scenePlot, spectrumPlot, type Layers, type PlotlyApi } from './plot'
 
-const props = defineProps<{ state: San60State | null; layers: Layers }>()
+const props = defineProps<{ state: San60State | null; layers: Layers; label: string; stale: boolean }>()
 const simulated = computed(() => props.state?.mode === 'demo' || props.state?.latest?.source === 'simulation')
 const scene = ref<HTMLElement>(), spectrum = ref<HTMLElement>()
 const error = ref(''), ready = ref(false)
@@ -60,7 +61,7 @@ function fit() {
 function resetView() { fit(); void draw() }
 async function saveImage(width = 1920) {
   if (!plotly || !scene.value || !ready.value) throw new Error('三维图尚未就绪')
-  await plotly.downloadImage(scene.value, { format: 'png', filename: 'SAN60_实时空间态势', width, height: Math.round(width * 9 / 16) })
+  await plotly.downloadImage(scene.value, { format: 'png', filename: `SAN60_${props.label}空间态势`, width, height: Math.round(width * 9 / 16) })
 }
 function resize() {
   if (!plotly || !ready.value) return
@@ -86,7 +87,7 @@ watch(() => [props.state, props.layers], () => { void draw() }, { deep: true })
 watch(() => props.state, state => { if (state && !plotly) void initialize() })
 onMounted(() => {
   window.addEventListener('keydown', closeEnlarged)
-  void initialize()
+  if (!localEdition) void initialize()
   observer = new ResizeObserver(resize)
   if (scene.value) observer.observe(scene.value)
   if (spectrum.value) observer.observe(spectrum.value)
@@ -107,14 +108,14 @@ defineExpose({ resetView, saveImage })
   <div class="plots">
     <section class="spectrum-card" :class="{ enlarged: enlarged === 'spectrum' }">
       <header>
-        <h2>实时二维频谱</h2>
+        <h2>{{ label }}二维频谱</h2>
         <button :aria-label="enlarged === 'spectrum' ? '还原频谱' : '放大频谱'"
                 @click="enlarged = enlarged === 'spectrum' ? null : 'spectrum'">
           <Minimize2 v-if="enlarged === 'spectrum'" :size="16" /><Maximize2 v-else :size="16" />
         </button>
       </header>
       <div ref="spectrum" class="spectrum" aria-label="二维频谱图" />
-      <div v-if="!state?.latest" class="empty">等待频谱数据</div>
+      <div v-if="!state?.latest" class="empty">{{ localEdition ? '连接平台后可查看频谱' : '暂无频谱数据' }}</div>
       <footer>
         <span>{{ state?.latest?.bins?.toLocaleString() ?? '—' }} 个频点</span>
         <span class="band">目标频段 {{ state?.band?.join('–') ?? '—' }} MHz</span>
@@ -122,7 +123,7 @@ defineExpose({ resetView, saveImage })
     </section>
     <section class="scene-card" :class="{ enlarged: enlarged === 'scene' }">
       <header>
-        <h2>三维空间分布</h2>
+        <h2>{{ label }}三维空间分布</h2>
         <button @click="resetView">重置视角</button>
         <button :aria-label="enlarged === 'scene' ? '还原三维图' : '放大三维图'"
                 @click="enlarged = enlarged === 'scene' ? null : 'scene'">
@@ -131,10 +132,10 @@ defineExpose({ resetView, saveImage })
       </header>
       <div ref="scene" class="scene" aria-label="三维电磁态势图" @pointerdown="beginInteraction" @wheel.passive="wheelInteraction" />
       <div v-if="!state?.spatial?.track.length && !state?.spatial?.cells.length" class="empty">
-        {{ state?.gnss?.valid ? '等待定位与频谱时间同步' : '等待有效定位' }}
+        {{ localEdition ? '暂无空间数据' : state?.gnss?.valid && !stale ? '等待定位与频谱时间同步' : '暂无有效定位' }}
       </div>
       <footer>
-        <span>{{ simulated ? '模拟数据' : state?.spatial?.reason || '实测轨迹与功率' }}</span>
+        <span>{{ stale && state?.latest ? '历史数据' : simulated ? '模拟数据' : state?.spatial?.reason || '轨迹与功率' }}</span>
         <span>ENU · cm</span>
       </footer>
     </section>
@@ -145,9 +146,9 @@ defineExpose({ resetView, saveImage })
 <style scoped>
 .plots {
   display: grid;
-  grid-template-columns: 1.08fr 1fr;
-  grid-auto-rows: clamp(360px, calc(100dvh - 410px), 780px);
-  gap: 12px;
+  grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr);
+  grid-template-rows: clamp(var(--san-plot-min-height, 306px), calc(100dvh - var(--san-reserved-height, 280px)), 800px);
+  gap: 10px;
   min-width: 0;
 }
 .plots section {
@@ -156,57 +157,71 @@ defineExpose({ resetView, saveImage })
   position: relative;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid #26474f;
+  box-shadow: var(--ui-shadow);
+  border: 1px solid var(--ui-line);
   border-radius: 10px;
-  background: #081c24;
+  background: var(--ui-panel);
 }
 .plots .enlarged {
   position: fixed;
   inset: 2vh 2vw;
   z-index: 1200;
-  box-shadow: 0 0 0 100vmax #020d12e6;
+  box-shadow: 0 0 0 100vmax #101931b3;
 }
-header, footer { display: flex; align-items: center; gap: 8px; padding: 12px 14px; }
-header { border-bottom: 1px solid #1c3942; }
-h2 { margin: 0 auto 0 0; color: #e1f2f3; font-size: 15px; font-weight: 600; }
+header, footer { display: flex; align-items: center; gap: 8px; padding: 7px 12px; }
+header { border-bottom: 1px solid var(--ui-line); }
+h2 { margin: 0 auto 0 0; color: var(--ui-ink); font-size: 15px; font-weight: 600; }
 button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: 30px;
-  border: 1px solid #30535d;
+  border: 1px solid var(--ui-line);
   border-radius: 6px;
-  background: #102e38;
-  color: #bfdbdf;
+  background: var(--ui-tile);
+  color: var(--ui-text);
   font-size: 12px;
   cursor: pointer;
   padding: 5px 8px;
 }
-button:hover, button:focus-visible { color: #7ae2d3; border-color: #5cafaa; }
-.scene, .spectrum { min-height: 0; min-width: 0; width: 100%; height: 100%; }
+button:hover, button:focus-visible { color: var(--ui-blue); border-color: var(--ui-blue); }
+.scene, .spectrum { background: var(--ui-panel); min-height: 0; min-width: 0; width: 100%; height: 100%; }
 footer {
   justify-content: space-between;
   flex-wrap: wrap;
-  border-top: 1px solid #1c3942;
-  color: #93b3bc;
+  border-top: 1px solid var(--ui-line);
+  color: var(--ui-muted);
   font-size: 12px;
   line-height: 1.5;
 }
-.band { color: #73d9c8; }
+.band { color: var(--ui-blue); }
 .empty {
   position: absolute;
   inset: 50% auto auto 50%;
   transform: translate(-50%, -50%);
-  background: #0a202aea;
+  background: #fcfcfdf5;
   padding: 10px 14px;
   border-radius: 6px;
   text-align: center;
-  color: #b3cbd0;
+  color: var(--ui-text);
   font-size: 13px;
   pointer-events: none;
 }
-.plot-error { grid-column: 1 / -1; align-self: start; color: #ffbdc9; }
-@container readings (max-width: 850px) {
-  .plots { grid-template-columns: minmax(0, 1fr); grid-auto-rows: clamp(340px, 48dvh, 510px); }
+.plot-error { grid-column: 1 / -1; align-self: start; color: var(--ui-danger); }
+@container readings (max-width: 690px) {
+  header, footer { padding-inline: 8px; gap: 5px; }
+  h2 { font-size: 13px; }
+  button { padding-inline: 6px; }
+  footer { font-size: 11px; }
 }
+@container readings (max-width: 560px) {
+  .plots { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, clamp(300px, 44dvh, 460px)); }
+}
+/* Plotly paints transparent graphs with light axes on a dark canvas. */
+.plots :is(.scene, .spectrum):empty {
+  background: linear-gradient(#224ed609 1px, transparent 1px),
+              linear-gradient(90deg, #224ed609 1px, transparent 1px), var(--ui-tile);
+  background-size: 32px 32px;
+}
+.empty { border: 1px solid var(--ui-line); }
 </style>

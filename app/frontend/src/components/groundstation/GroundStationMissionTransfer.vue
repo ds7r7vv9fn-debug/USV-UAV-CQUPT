@@ -25,13 +25,16 @@ const prepared=computed(()=>{try{
   if(autoMission.value && props.plan.items.some(p=>p.kind!=='roi' && p.altitudeM<=0))throw new Error('真实 AUTO 起飞点和航点高度必须大于零。')
   return {items:prepareFcuMission(props.plan),error:''}
 }catch(e){return {items:[],error:e instanceof Error?e.message:'任务无效'}}})
-const available=computed(()=>auth.user?.role==='ADMIN' && vehicle.adapterDevice.value?.type==='UAV' && vehicle.adapterDevice.value.missionUploadEnabled && !vehicle.adapterDevice.value.armed && (!autoMission.value || vehicle.adapterDevice.value.missionExecutionEnabled===true) && (!props.targetDeviceCode || props.targetDeviceCode===vehicle.selectedDeviceCode.value))
+const available=computed(()=>auth.user?.role==='ADMIN' && vehicle.adapterDevice.value?.type==='UAV' && vehicle.adapterDevice.value.missionUploadEnabled && vehicle.adapterDevice.value.armed===false && (!autoMission.value || vehicle.adapterDevice.value.missionExecutionEnabled===true) && (!props.targetDeviceCode || props.targetDeviceCode===vehicle.selectedDeviceCode.value))
 const running=computed(()=>submitting.value || job.value?.status==='RUNNING')
 function open() {
   if(!available.value || prepared.value.error || running.value)return
   safety.value=false;feedback.value='';dialog.value?.showModal?.()
 }
-watch(()=>[vehicle.selectedDeviceCode.value,props.targetDeviceCode,JSON.stringify(props.plan),action.value],()=>{dialog.value?.close?.();safety.value=false})
+watch([vehicle.selectedDeviceCode, () => props.targetDeviceCode, () => props.plan], () => {
+  action.value = 'upload'
+})
+watch(()=>[vehicle.selectedDeviceCode.value,props.targetDeviceCode,props.plan,JSON.stringify(props.plan),action.value,available.value],()=>{dialog.value?.close?.();safety.value=false})
 async function poll() {
   const id=job.value?.operationId
   if(!id)return
@@ -52,10 +55,19 @@ onBeforeUnmount(()=>{stopped=true;clearInterval(timer)})
 </script>
 <template>
 <section class="mission-transfer">
-  <h2>真实航点任务下发与执行</h2>
-  <p>先备份原任务，下发后回读校验。选择“真实 AUTO”并单独确认后，会正常解锁并实际启动航线；默认仅下发任务。</p>
-  <p v-if="!available">需要选择在线、未解锁且支持任务下发的无人机。</p>
+  <div class="transfer-options">
+  <header><h2>实机任务下发</h2><strong>{{ vehicle.selectedDeviceCode.value?.toUpperCase() || '未选设备' }}</strong></header>
+  <p v-if="!available" class="hint">
+    <template v-if="!vehicle.selectedDeviceCode.value">请先选择目标无人机。</template>
+    <template v-else-if="auth.user?.role !== 'ADMIN'">下发需要管理员权限。</template>
+    <template v-else-if="!vehicle.adapterDevice.value">等待目标无人机实时遥测。</template>
+    <template v-else-if="vehicle.adapterDevice.value.type !== 'UAV'">此处仅支持无人机，请在多机任务中选择无人船。</template>
+    <template v-else-if="vehicle.adapterDevice.value.armed == null">尚未确认设备解锁状态。</template>
+    <template v-else-if="vehicle.adapterDevice.value.armed">设备已解锁，不能替换航线。</template>
+    <template v-else>当前设备不支持所选操作或与任务目标不符。</template>
+  </p>
   <p v-if="prepared.error" class="hint">{{prepared.error}}</p>
+  <p v-else>{{ prepared.items.length }} 项指令，另加飞控 HOME 项</p>
   <label>下发后动作
     <select v-model="action" aria-label="任务下发后动作" :disabled="running">
       <option value="upload">仅下发任务</option>
@@ -63,15 +75,21 @@ onBeforeUnmount(()=>{stopped=true;clearInterval(timer)})
       <option value="auto" :disabled="vehicle.adapterDevice.value?.missionExecutionEnabled!==true">真实 AUTO 航线（解锁并起飞执行）</option>
     </select>
   </label>
-  <p v-if="autoMission" class="hint">真实飞行：校验通过后请求正常解锁，再进入 AUTO 并启动航线。须确认整机、场地、返航设置及接管条件；飞行进度与悬停/返航/降落控制见“飞行数据”。</p>
-  <button type="button" :disabled="!available || !!prepared.error || running" @click="open">{{actionLabel}}</button>
+  <p v-if="autoMission" class="hint">真实飞行。校验后请求解锁并进入 AUTO 启动航线。须核对整机、场地、返航设置和接管条件。进度及悬停、返航、降落控制见“飞行监控”。</p>
+  <p v-else-if="autoArm" class="hint">校验后会请求解锁，电机可能转动。请核对台架状态。</p>
+  <button type="button" class="review-transfer" :class="{ caution: needsSafety }" :disabled="!available || !!prepared.error || running"
+    :title="running ? '操作进行中' : !available ? '请先核对上方设备条件' : prepared.error || undefined"
+    @click="open">{{ needsSafety ? actionLabel : '核对下发信息' }}</button>
+  </div>
+  <p v-if="needsSafety" class="pending-choice hint">已选操作 · {{ actionLabel }}</p>
+  <p v-if="submitting" role="status">正在提交下发请求，请勿重复操作。</p>
   <p v-if="feedback" role="alert">{{feedback}}</p>
-  <p v-if="job" role="status">{{job.deviceCode}} · {{job.stage}} · {{job.detail}}<br>状态：{{job.status}}<br>{{job.missionStarted?'AUTO 启动回执已确认；航线执行与着陆请查看飞行数据':job.armed?'本次操作曾确认解锁；当前状态以实时遥测为准':'请以实时飞控状态为准'}}</p>
+  <p v-if="job" role="status">{{job.deviceCode}} · {{job.stage}} · {{job.detail}}<br>状态：{{job.status}}<br>{{job.missionStarted?'AUTO 启动回执已确认，请在“飞行监控”核对执行与着陆状态':job.armed?'本次操作曾确认解锁；当前状态以实时遥测为准':'请以实时飞控状态为准'}}</p>
   <dialog ref="dialog">
     <h2>{{autoMission?'确认启动真实 AUTO 航线':autoArm?'确认下发并自动解锁':'确认替换飞控航线'}}</h2>
     <p>目标设备：<strong>{{vehicle.selectedDeviceCode.value.toUpperCase()}}</strong></p>
-    <p>下发 {{prepared.items.length}} 项规划指令，另加飞控 HOME 项。将替换该设备现有航线。</p>
-    <p v-if="autoMission">此操作将实际驱动无人机起飞并执行当前航点，最后返航。不会绕过飞控预解锁检查；启动失败后可能保持已解锁，请核对实时状态。</p>
+    <p>下发 {{prepared.items.length}} 项规划指令，另加飞控 HOME 项。将先备份再替换现有航线，并回读校验。</p>
+    <p v-if="autoMission">将请求解锁并实际起飞执行航线，最后执行 RTL。返航位置以飞控为准。保留飞控预解锁检查，启动失败后可能保持已解锁，请核对实时状态。</p>
     <p v-else-if="autoArm">校验成功后会请求正常解锁，电机可能转动。飞控预解锁检查失败时会停止，不会强制解锁。</p>
     <label v-if="needsSafety"><input v-model="safety" type="checkbox">{{autoMission?'我已确认航线、飞行器与场地状态，具备接管条件，授权本次真实起飞及 AUTO 航线执行。':'我已确认全部桨叶拆除，电机固定牢靠，周围无人和杂物，允许本次台架操作。'}}</label>
     <div class="actions"><button type="button" @click="dialog?.close()">取消</button><button type="button" :disabled="needsSafety && !safety" @click="submit">{{autoMission?'确认真实起飞并执行航线':autoArm?'确认下发并解锁':'确认下发'}}</button></div>
@@ -79,9 +97,31 @@ onBeforeUnmount(()=>{stopped=true;clearInterval(timer)})
 </section>
 </template>
 <style scoped>
-.mission-transfer{margin-top:14px;padding-top:14px;border-top:1px solid #424b50;font-size:12px}.mission-transfer h2{font-size:14px;margin:0 0 8px}.mission-transfer p{line-height:1.6;color:#b6bec5}.mission-transfer label{display:flex;align-items:flex-start;gap:6px;line-height:1.6;margin:8px 0}.mission-transfer input{accent-color:#f1c16e}.mission-transfer button{background:#302a22;color:#ffdc9a;border:1px solid #635438;padding:7px 10px;border-radius:5px;font:inherit;cursor:pointer}.mission-transfer button:disabled{opacity:.45;cursor:default}.mission-transfer [role=alert],.hint{color:#ffb99a}.mission-transfer dialog{max-width:440px;background:#252a2e;color:#edf0f2;border:1px solid #82704e;border-radius:8px;padding:20px}.mission-transfer dialog::backdrop{background:#000a}.actions{display:flex;justify-content:flex-end;gap:10px;margin-top:14px}
-</style>
-<style scoped>
-.mission-transfer select{max-width:100%;min-width:0;background:#1b2024;color:#edf0f2;border:1px solid #635438;border-radius:4px;padding:6px;font:inherit}
+.mission-transfer { display: grid; min-width: 0; gap: 6px; font-size: 12px; overflow-wrap: anywhere; }
+.task-collapsed .transfer-options, .mission-transfer:not(.task-collapsed) .pending-choice,
+.task-collapsed:not(:has(> p)) { display: none; }
+.transfer-options { display: grid; gap: 6px; padding: 10px; border-radius: 8px; border: 1px solid #c7d7ff; background: #f4f7ff; }
+.transfer-options header { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.transfer-options strong { color: var(--ui-blue); }
+.mission-transfer h2 { font-size: 14px; margin: 0; }
+.mission-transfer p { line-height: 1.6; color: var(--ui-muted); }
+.mission-transfer > p, .transfer-options p { margin: 0; }
+.mission-transfer > p { padding: 7px 9px; background: var(--ui-tile); border-radius: 6px; }
+.mission-transfer label { display: flex; align-items: flex-start; gap: 6px; line-height: 1.6; margin: 8px 0; }
+.transfer-options label { display: grid; gap: 3px; margin: 2px 0; }
+.mission-transfer input { accent-color: var(--ui-blue); }
+.mission-transfer button { background: var(--ui-selected); color: var(--ui-blue); border: 1px solid #bdd0ff; padding: 7px 10px; border-radius: 5px; font: inherit; cursor: pointer; }
+.mission-transfer .review-transfer:enabled { color: white; background: var(--ui-blue); border-color: var(--ui-blue); }
+.mission-transfer .review-transfer.caution:enabled { color: var(--ui-danger); background: #fff0f1; border-color: #f2adb5; }
+.mission-transfer button:disabled { cursor: default; }
+.mission-transfer [role=alert] { color: var(--ui-danger); }
+.mission-transfer dialog { max-width: 440px; background: var(--ui-panel); color: var(--ui-ink); border: 1px solid #edbd8d; border-radius: 8px; padding: 20px; }
+.mission-transfer dialog::backdrop { background: #16254457; }
+.actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+
+.mission-transfer select { width: 100%; min-width: 0; background: #fff; color: var(--ui-ink); border: 1px solid var(--ui-line); border-radius: 5px; padding: 6px; font: inherit; }
+
+.mission-transfer .hint, .mission-transfer dialog label, .mission-transfer dialog h2 { color: var(--ui-warn); }
+.mission-transfer .actions button:last-child:enabled { color: var(--ui-danger); background: #fff0f1; border-color: #f2adb5; }
 </style>
 

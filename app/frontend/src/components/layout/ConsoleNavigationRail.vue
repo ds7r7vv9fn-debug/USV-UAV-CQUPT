@@ -13,6 +13,8 @@ import {
   UserRound,
 } from '@lucide/vue'
 import { RouterLink, useRouter } from 'vue-router'
+import { localEdition } from '@/portable/edition'
+import PlatformLink from '@/portable/PlatformLink.vue'
 
 import { useAuthStore } from '@/stores/auth'
 import { useMonitoringStore } from '@/stores/monitoring'
@@ -69,7 +71,8 @@ async function logout() {
       </RouterLink>
     </nav>
 
-    <div class="rail-footer">
+    <PlatformLink v-if="localEdition" compact />
+    <div v-else class="rail-footer">
       <div
         class="rail-icon rail-user"
         role="img"
@@ -110,9 +113,9 @@ async function logout() {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  color: #9ebfba;
-  background: #081619;
-  border-right: 1px solid rgba(108, 228, 213, 0.16);
+  color: var(--ui-nav-text);
+  background: var(--ui-nav);
+  border-right: 1px solid var(--ui-line);
 }
 
 .console-navigation-rail::-webkit-scrollbar {
@@ -143,19 +146,21 @@ async function logout() {
 
 .rail-icon:hover:not(:disabled),
 .rail-icon.active {
-  color: #baf7ee;
-  background: rgba(108, 228, 213, 0.12);
-  border-color: rgba(108, 228, 213, 0.26);
+  color: var(--ui-blue);
+  background: var(--ui-selected);
+  border-color: var(--ui-line);
 }
 
+.rail-navigation .rail-icon.active { color: #fff; background: var(--ui-blue); border-color: var(--ui-blue); }
+
 .rail-icon:focus-visible {
-  outline: 2px solid #6ce4d5;
+  outline: 2px solid var(--ui-blue);
   outline-offset: 1px;
 }
 
 .rail-toggle {
-  color: #baf7ee;
-  border-color: rgba(108, 228, 213, 0.2);
+  color: var(--ui-blue);
+  border-color: var(--ui-line);
 }
 
 .rail-navigation,
@@ -170,16 +175,16 @@ async function logout() {
 .rail-footer {
   margin-top: auto;
   padding-top: 8px;
-  border-top: 1px solid rgba(108, 228, 213, 0.14);
+  border-top: 1px solid var(--ui-line);
 }
 
 .rail-user {
-  color: #7eaaa3;
+  color: var(--ui-nav-text);
   cursor: default;
 }
 
 .rail-logout:hover:not(:disabled) {
-  color: #ff8c85;
+  color: var(--ui-danger);
   background: rgba(255, 91, 83, 0.08);
   border-color: rgba(255, 105, 96, 0.36);
 }

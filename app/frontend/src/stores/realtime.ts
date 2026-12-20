@@ -1,3 +1,4 @@
+import { localEdition } from '@/portable/edition'
 import { defineStore } from 'pinia'
 
 import { fetchRealtimeSnapshot } from '@/api/realtime'
@@ -235,6 +236,7 @@ export const useRealtimeStore = defineStore('realtime', {
   },
   actions: {
     connect() {
+      if (localEdition) return
       reconnectEnabled = true
       if (socket && socket.readyState !== WebSocket.CLOSED) return
       const generation = ++connectionGeneration

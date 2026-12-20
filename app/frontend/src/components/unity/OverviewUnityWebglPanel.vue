@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localEdition } from '@/portable/edition'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { sendIntegrationHeartbeat } from '@/api/integration'
@@ -59,7 +60,10 @@ const iframeUrl = computed(() => appendUnityRuntimeParams(WEBGL_SOURCE, {
   scope: RUNTIME_SCOPE,
   instanceId: RUNTIME_INSTANCE_ID,
 }))
-const statusText = computed(() => ready.value ? 'UNITY WEBGL ONLINE' : 'WAITING FOR PLATFORM')
+const statusText = computed(() => {
+  if (localEdition) return ready.value ? '本地场景 · 无实时数据' : '本地场景加载中'
+  return ready.value ? 'UNITY WEBGL ONLINE' : 'WAITING FOR PLATFORM'
+})
 const visualContext = computed(() => ({
   runtimeScope: RUNTIME_SCOPE,
   runtimeInstanceId: RUNTIME_INSTANCE_ID,
@@ -68,6 +72,7 @@ const visualContext = computed(() => ({
 }))
 
 async function reportHeartbeat(state: 'ONLINE' | 'OFFLINE' | 'FAILED', detail: string) {
+  if (localEdition) return
   if (heartbeatInFlight) {
     pendingHeartbeat = { state, detail }
     return
@@ -106,9 +111,13 @@ function markReady(payload: Record<string, unknown>) {
     window.clearInterval(probeTimer)
     probeTimer = null
   }
+  const channel = bridge.channels[RUNTIME_SCOPE]
+  // Some builds only report control capability in platformBridgeReady.
+  controlsReady.value = typeof payload.controlsReady === 'boolean'
+    ? payload.controlsReady : !channel.connected || channel.controlsReady
   bridge.setPlatformCapabilitiesFor(RUNTIME_SCOPE, {
     ready: true,
-    controlsReady: true,
+    controlsReady: controlsReady.value,
     cameraReady: true,
     algorithmReady: true,
     visualSensorReady: payload.visualSensorReady === true,
@@ -116,7 +125,6 @@ function markReady(payload: Record<string, unknown>) {
     capabilities: Array.isArray(payload.capabilities) ? payload.capabilities : [],
   })
   bridge.setConnectedFor(RUNTIME_SCOPE, true)
-  controlsReady.value = true
   loading.value = false
   ready.value = true
   errorMessage.value = ''
@@ -213,7 +221,7 @@ function handleWindowMessage(event: MessageEvent) {
       markError('系统总览 Unity platformBridgeReady.ready 不是 true')
     } else {
       bridge.setPlatformCapabilitiesFor(RUNTIME_SCOPE, {
-        ready: true,
+        ready: ready.value,
         controlsReady: message.payload.controlsReady !== false,
         cameraReady: message.payload.cameraReady !== false,
         algorithmReady: message.payload.algorithmReady !== false,
@@ -224,6 +232,7 @@ function handleWindowMessage(event: MessageEvent) {
           : [],
       })
       bridge.setConnectedFor(RUNTIME_SCOPE, true)
+      if (ready.value) controlsReady.value = bridge.channels[RUNTIME_SCOPE].controlsReady
       // The overview build is not usable until its wrapper reports that
       // InitializePlatform completed. A later compatibility-bridge readiness
       // event only enriches capabilities and must not reopen the loading mask.

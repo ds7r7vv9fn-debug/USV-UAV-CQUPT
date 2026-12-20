@@ -1,6 +1,8 @@
+import { localEdition } from '@/portable/edition'
 import { defineStore } from 'pinia'
 
 import { fetchRuntimeNodes, fetchRuntimeSummary } from '@/api/monitoring'
+import { isRuntimeNodeList } from '@/utils/nodeCommunication'
 import type { DeviceStatus, DeviceType } from '@/types/device'
 import type { RuntimeNode, RuntimeNodeQuery, RuntimeSummary } from '@/types/monitoring'
 
@@ -11,6 +13,7 @@ let pendingRefresh: { overrides: RuntimeNodeQuery; silent: boolean } | null = nu
 let sessionGeneration = 0
 
 interface MonitoringState {
+  observedAt: number | null
   summary: RuntimeSummary | null
   nodes: RuntimeNode[]
   type?: DeviceType
@@ -21,6 +24,7 @@ interface MonitoringState {
 
 export const useMonitoringStore = defineStore('monitoring', {
   state: (): MonitoringState => ({
+    observedAt: null,
     summary: null,
     nodes: [],
     type: undefined,
@@ -35,6 +39,7 @@ export const useMonitoringStore = defineStore('monitoring', {
         return
       }
       refreshInFlight = true
+      const observedAt = Date.now()
       const generation = sessionGeneration
       const query: RuntimeNodeQuery = {
         type: overrides.type ?? this.type,
@@ -46,12 +51,15 @@ export const useMonitoringStore = defineStore('monitoring', {
       try {
         const [summary, nodes] = await Promise.all([fetchRuntimeSummary(), fetchRuntimeNodes(query)])
         if (generation !== sessionGeneration) return
+        if (!isRuntimeNodeList(nodes)) throw new Error('未收到有效设备列表')
         this.summary = summary
         this.nodes = nodes
+        this.observedAt = observedAt
       } catch (error) {
         if (generation !== sessionGeneration) return
         this.summary = null
         this.nodes = []
+        this.observedAt = null
         this.error = error instanceof Error ? error.message : '运行监控数据加载失败'
       } finally {
         if (generation !== sessionGeneration) return
@@ -63,6 +71,7 @@ export const useMonitoringStore = defineStore('monitoring', {
       }
     },
     connectEvents() {
+      if (localEdition) return
       if (runtimeEvents) return
       const events = new EventSource('/api/monitoring/events')
       runtimeEvents = events
@@ -97,6 +106,7 @@ export const useMonitoringStore = defineStore('monitoring', {
       pendingRefresh = null
       this.summary = null
       this.nodes = []
+      this.observedAt = null
       this.loading = false
       this.error = ''
     },

@@ -3,6 +3,8 @@ import { createApp } from 'vue'
 
 import App from './App.vue'
 import router from './router'
+import { localEdition } from './portable/edition'
+import { installLocalViewer } from './portable/localViewer'
 import 'element-plus/theme-chalk/base.css'
 import 'element-plus/theme-chalk/el-overlay.css'
 import 'element-plus/theme-chalk/el-icon.css'
@@ -16,5 +18,6 @@ import './styles/workspace-shell.css'
 const app = createApp(App)
 
 app.use(createPinia())
+if (localEdition) installLocalViewer()
 app.use(router)
 app.mount('#app')

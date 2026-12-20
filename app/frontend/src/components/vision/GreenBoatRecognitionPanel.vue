@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import ContextHelp from '@/components/common/ContextHelp.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { fetchCsrfToken } from '@/api/auth'
 import { http } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
+import { localEdition } from '@/portable/edition'
 import type { ApiResponse } from '@/types/api'
 import type { GreenBoatOverlay } from '@/components/vision/greenBoatOverlay'
 
@@ -29,7 +31,7 @@ const auth = useAuthStore()
 const emit = defineEmits<{ frame: [url: string]; overlay: [result: GreenBoatOverlay | null] }>()
 const status = ref<RecognitionStatus | null>(null)
 const armed = ref(false)
-const message = ref('正在连接绿船识别服务')
+const message = ref(localEdition ? '连接平台后查看识别状态与授权条件' : '正在连接绿船识别服务')
 const result = ref<RecognitionResult | null>(null)
 const imageUrl = computed(() => status.value?.frameTimestamp && status.value.state !== 'WAITING_FRAME'
   && status.value.state !== 'UNAVAILABLE' && status.value.state !== 'STALE'
@@ -87,6 +89,7 @@ async function refresh() {
   }
 }
 onMounted(() => {
+  if (localEdition) return
   void refresh()
   timer = window.setInterval(() => void refresh(), 250)
 })
@@ -101,28 +104,36 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="green-boat-panel" aria-label="绿船识别与控制映射">
-    <header><strong>绿船识别</strong><span>{{ status?.executeEnabled ? '实机联动已启用' : '部署预览模式' }}</span></header>
+    <header>
+      <strong>绿船识别</strong>
+      <ContextHelp title="绿船识别说明">
+        <p><strong>判定条件</strong>置信度至少为 65%，连续 3 帧确认绿船后才满足识别条件。</p>
+        <p><strong>一次授权</strong>授权有效期为 30 秒，最多触发一次，期间可取消。预览模式仅生成指令预览。实机联动启用时请先核对现场安全条件。</p>
+      </ContextHelp>
+      <span>{{ localEdition ? '未连接平台' : !status ? '等待服务' : status.executeEnabled ? '实机联动已启用' : '仅预览' }}</span>
+    </header>
     <img v-if="imageUrl" :src="imageUrl" alt="绿船实时识别框" />
-    <div v-else class="recognition-empty">等待语义链路云台画面</div>
-    <p>{{ status?.model || 'green_boat_v3' }} · {{ status?.detections.length || 0 }} 艘 · {{ status?.inferenceMs?.toFixed(0) || '--' }} ms</p>
+    <div v-else class="recognition-empty">{{ localEdition ? '本地版无识别画面' : '等待语义链路云台画面' }}</div>
+    <p v-if="status">{{ status.model || '识别模型' }} · {{ status.detections.length }} 艘 · {{ status.inferenceMs?.toFixed(0) || '—' }} ms</p>
     <p>绿船确认 → 一号无人机起飞 → 5 秒电机测试</p>
-    <small>置信度 ≥ 65%，连续 3 帧确认，每次授权只触发一次。</small>
+    <small>≥ 65% · 连续 3 帧 · 单次授权</small>
     <button type="button" :disabled="!canArm" @click="toggleArmed">
       {{ armed ? '取消本次授权' : status?.executeEnabled ? '授权下一次识别联动（30秒）' : '授权下一次识别预览（30秒）' }}
     </button>
     <p role="status" aria-live="polite">{{ message }}</p>
-    <small v-if="!status?.executeEnabled">当前仅生成指令预览，实机联动待启用。</small>
   </section>
 </template>
 
 <style scoped>
-.green-boat-panel { display:grid; gap:8px; padding:10px; border:1px solid #34755e; border-radius:7px; background:#10251e; }
-header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-strong { color:#bbf5c6; font-size:13px; }
-header span,small { color:#9db9ad; font-size:10px; }
+.green-boat-panel { display:grid; gap:8px; padding:10px; border:1px solid var(--ui-line); border-radius:7px; background:var(--ui-tile); }
+header { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+header span { margin-left:auto; }
+strong { color:var(--ui-ink); font-size:13px; }
+header span,small { color:var(--ui-muted); font-size:10px; }
 img { width:100%; max-height:220px; object-fit:contain; background:#050c09; border-radius:4px; }
-p { margin:0; color:#d1e5dc; font-size:11px; line-height:1.5; }
-.recognition-empty { padding:20px 8px; color:#91b3a4; text-align:center; font-size:11px; }
-button { padding:8px; border:1px solid #598e72; border-radius:4px; background:#204e38; color:#e1f7e8; cursor:pointer; font-size:11px; }
+p { margin:0; color:var(--ui-text); font-size:11px; line-height:1.5; }
+.recognition-empty { padding:20px 8px; color:var(--ui-muted); text-align:center; font-size:11px; }
+button { padding:8px; border:1px solid var(--ui-line); border-radius:4px; background:var(--ui-selected); color:var(--ui-blue); cursor:pointer; font-size:11px; }
 button:disabled { opacity:.45; cursor:default; }
+button:hover:enabled { color:white; background:var(--ui-blue); }
 </style>

@@ -152,21 +152,23 @@ onBeforeUnmount(() => { stopped = true; clearInterval(interval) })
       <button type="button" :disabled="requestBusy || !status.reachable" @click="send('stop')">停止网页操船</button>
     </div>
     <p v-if="inManual && status.manualBench">每次最多 {{ status.manualBench.pulseMs / 1000 }} 秒，{{ status.manualBench.steeringChannel ? '油门或转向' : '油门' }}偏离中位最多 {{ status.manualBench.maxOffsetUs }} 微秒，到期交还遥控。</p>
-    <p v-else-if="status.motionLimits && status.motionLimitsVerified">目标速度上限：前后 {{ status.motionLimits.linearMps.toFixed(2) }} 米/秒，转向 {{ (status.motionLimits.yawRadPerSecond * 180 / Math.PI).toFixed(1) }}°/秒。</p>
-    <p v-else>等待船端确认低速上限，运动按钮暂停使用。</p>
-    <p v-if="!inManual">短时动作到期后自动回中，回中期间暂停接收下一条动作。</p>
+    <p v-else-if="status.motionLimits && status.motionLimitsVerified">速度上限 · 前后 {{ status.motionLimits.linearMps.toFixed(2) }} m/s · 转向 {{ (status.motionLimits.yawRadPerSecond * 180 / Math.PI).toFixed(1) }}°/s</p>
+    <p v-else>低速上限待确认，运动已禁用。</p>
+    <p v-if="!inManual">到期自动回中，回中时暂停新动作。</p>
     <p v-if="notice" role="status">{{ notice }}</p>
   </section>
 </template>
 
 <style scoped>
-.usv-pilot { display: grid; gap: .55rem; border-top: 1px solid #38515c; padding: 1rem 0; }
+.usv-pilot { display: grid; gap: .55rem; border-top: 1px solid var(--ui-line); padding: 1rem 0; }
 .usv-pilot h2, .usv-pilot p { margin: 0; }
 .usv-pilot h2 { font-size: .95rem; }
-.usv-pilot p { font-size: .82rem; color: #a8bac4; }
+.usv-pilot p { font-size: .82rem; color: var(--ui-muted); }
 .usv-controls { display: flex; flex-wrap: wrap; gap: .4rem; }
-.mode-label { align-self: center; font-size: .82rem; color: #a8bac4; }
-.arm-confirmation { display: grid; gap: .45rem; border-left: 2px solid #a88b54; padding-left: .65rem; }
-.usv-controls button, .usv-controls select { border: 1px solid #537785; border-radius: .35rem; background: #19303a; color: #e5f2f6; padding: .42rem .55rem; }
-.usv-controls button:disabled, .usv-controls select:disabled { opacity: .45; }
+.mode-label { align-self: center; font-size: .82rem; color: var(--ui-muted); }
+.arm-confirmation { display: grid; gap: .45rem; border-left: 2px solid var(--ui-warn); padding-left: .65rem; }
+.usv-controls button, .usv-controls select { border: 1px solid var(--ui-line); border-radius: .35rem; background: var(--ui-tile); color: var(--ui-ink); padding: .42rem .55rem; }
+
+.arm-confirmation p { color: var(--ui-warn); }
+.arm-confirmation button:first-of-type:enabled, .usv-controls:last-of-type button:last-of-type:enabled { color: var(--ui-danger); background: #fff0f1; border-color: #f2adb5; }
 </style>

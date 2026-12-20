@@ -1,0 +1,85 @@
+/* The voice and node panels are shared with other workspaces. */
+#app :is(.overview-page, .simulation-active) .shared-console-drawer {
+  :is(.overview-voice-control, .vf-voice-config) .voice-p0 {
+    padding: 10px 12px;
+    color: var(--text);
+    background: var(--panel);
+    color-scheme: light;
+    accent-color: var(--blue);
+
+    :is(.intelligence-input, .refined-capture-title, .refined-section-label,
+        .refined-section-title h3, textarea) { color: var(--ink); }
+    :is(.refined-capture-note, .refined-audio-level, .refined-text-footer,
+        .refined-status, .refined-plan-note, .refined-section-title > span,
+        .refined-result small, .local-asr header span, .metadata, .local-asr small),
+    textarea::placeholder { color: var(--muted); }
+    :is(.microphone-settings, .refined-cancel, button.refined-recovery) { color: var(--blue); }
+    .refined-audio-level meter { accent-color: var(--blue); }
+    :is(.refined-transcript-box, .microphone-settings select, .local-asr textarea) {
+      color: var(--ink);
+      background: white;
+      border-color: var(--line);
+    }
+    .refined-transcript-box:focus-within { border-color: var(--blue); }
+    :is(button, select, textarea):focus-visible { outline-color: var(--blue); }
+
+    :is(.local-asr, .local-asr button, .microphone-test-actions button, .refined-recovery button) {
+      color: var(--text);
+      background: var(--tile);
+      border-color: var(--line);
+    }
+    :is(.refined-mic, .refined-preview, .refined-confirm) {
+      color: white;
+      background: var(--blue);
+      border-color: var(--blue);
+    }
+    :is(.refined-mic, .refined-preview, .refined-confirm):enabled:hover:not([aria-pressed="true"]) {
+      background: color-mix(in srgb, var(--blue) 85%, var(--ink));
+    }
+    .recording .refined-mic { background: var(--danger); border-color: var(--danger); }
+    :is(button, select, textarea):disabled {
+      background: var(--tile);
+      border-color: var(--line);
+      color: var(--muted);
+      opacity: 1;
+      cursor: not-allowed;
+    }
+
+    .refined-plan { border-color: var(--line); }
+    .refined-plan li b { background: var(--selected); color: var(--blue); border-color: var(--line); }
+    .refined-execution-phase { background: var(--selected); color: var(--ink); border-color: var(--blue); }
+    .refined-notice { color: var(--warn); font-size: 12px; }
+    :is(.refined-error, [role="alert"]) { color: var(--danger); }
+    .refined-result {
+      --result-color: var(--blue);
+      color: var(--text);
+      border-color: color-mix(in srgb, var(--result-color) 30%, white);
+      background: color-mix(in srgb, var(--result-color) 6%, white);
+      &.success { --result-color: var(--ok); }
+      &.unknown { --result-color: var(--warn); }
+      &:is(.failed, .rejected) { --result-color: var(--danger); }
+      .refined-result-head { color: var(--result-color); }
+    }
+  }
+
+  .ncp-panel {
+    .online { --ncp-tone: var(--ok); }
+    .delayed { --ncp-tone: var(--warn); }
+    .offline { --ncp-tone: var(--danger); }
+    .unknown { --ncp-tone: var(--muted); }
+    :is(.ncp-counts, .ncp-row, .ncp-toolbar label, .ncp-endpoint span) { color: var(--text); }
+    :is(.ncp-counts b, .ncp-name strong, .ncp-target-section h4) { color: var(--ink); }
+    :is(.ncp-caption, .ncp-toolbar, .ncp-name small, .ncp-row-arrow, .ncp-device-name span,
+        .ncp-detail dt, .ncp-detail small, .ncp-endpoint, .ncp-reason,
+        .ncp-empty, .ncp-target-section h4 span) { color: var(--muted); }
+    :is(.ncp-toolbar, .ncp-entry + .ncp-entry, .ncp-detail, .ncp-reason,
+        .ncp-target-section, .ncp-targets li) { border-color: var(--line); }
+    .ncp-toolbar input { color-scheme: light; accent-color: var(--blue); }
+    .ncp-row:focus-visible { outline-color: var(--blue); }
+    .ncp-row:is(:hover, [aria-expanded="true"]) { background: var(--selected); }
+    .ncp-row[data-selected="true"] { box-shadow: inset 2px 0 var(--blue); }
+    .ncp-bars i:not(.filled) { background: var(--line); }
+    .ncp-detail { background: var(--tile); color: var(--ink); }
+    :is(.ncp-notice, .ncp-targets svg, .ncp-target-state) { color: var(--warn); }
+  }
+}

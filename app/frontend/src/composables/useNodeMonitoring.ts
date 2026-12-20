@@ -1,6 +1,8 @@
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, type InjectionKey } from 'vue'
 
 import { fetchRuntimeNodes } from '@/api/monitoring'
+import { localEdition, offlineMessage } from '@/portable/edition'
+import { isRuntimeNodeList } from '@/utils/nodeCommunication'
 import type { RuntimeNode } from '@/types/monitoring'
 
 export const NODE_MONITOR_POLL_MS = 5_000
@@ -34,6 +36,7 @@ export function useNodeMonitoring() {
     try {
       const result = await fetchRuntimeNodes()
       if (!active.value || generation !== requestGeneration) return
+      if (!isRuntimeNodeList(result)) throw new Error('未收到有效设备列表')
       nodes.value = result
       // The DTO's age can predate slow database/network work. Include the full
       // request duration so a late response cannot renew old online evidence.
@@ -59,6 +62,10 @@ export function useNodeMonitoring() {
   }
 
   function start() {
+    if (localEdition) {
+      error.value = offlineMessage
+      return
+    }
     if (active.value) return
     active.value = true
     generation += 1

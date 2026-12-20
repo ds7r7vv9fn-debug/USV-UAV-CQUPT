@@ -200,13 +200,12 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.camera-frame { display: grid; place-items: center; aspect-ratio: 16 / 9; color: #b5bec5; font-size: 12px; border: 1px solid #454c53; border-radius: 5px; overflow: hidden; background: #191c20; }
+.camera-frame { display: grid; place-items: center; aspect-ratio: 16 / 9; color: #b5bec5; font-size: 12px; border: 1px solid var(--ui-line); border-radius: 5px; overflow: hidden; background: #191c20; }
 .camera-frame img { width: 100%; height: 100%; object-fit: contain; }
-.camera-note { color: #b2bcc4; font-size: 12px; margin: 8px 0 0; line-height: 1.55; }
-.camera-error { color: #ffae9e; }
+.camera-note { color: var(--ui-muted); font-size: 12px; margin: 8px 0 0; line-height: 1.55; }
+.camera-error { color: var(--ui-danger); }
 .camera-actions { margin-top: 9px; display: flex; flex-wrap: wrap; gap: 5px; }
-.camera-actions button { min-width: 36px; padding: 5px 7px; font: inherit; font-size: 12px; color: #e9edf0; background: #202429; border: 1px solid #545c63; border-radius: 4px; }
-.camera-actions button[aria-pressed='true'] { color: #f2cd78; border-color: #a88c50; }
-.camera-actions button:disabled { opacity: .45; }
+.camera-actions button { min-width: 36px; padding: 5px 7px; font: inherit; font-size: 12px; color: var(--ui-ink); background: var(--ui-tile); border: 1px solid var(--ui-line); border-radius: 4px; }
+.camera-actions button[aria-pressed='true'] { color: var(--ui-blue); border-color: var(--ui-blue); }
 </style>
 

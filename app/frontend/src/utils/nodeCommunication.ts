@@ -37,6 +37,13 @@ function codeType(code: string): NodeCommunicationRow['type'] | null {
   return match ? match[1]!.toUpperCase() as NodeCommunicationRow['type'] : null
 }
 
+// The compact and detailed monitors must reject the same malformed snapshots.
+export function isRuntimeNodeList(value: unknown): value is RuntimeNode[] {
+  return Array.isArray(value) && value.every(node => node && typeof node.code === 'string'
+    && typeof node.type === 'string' && typeof node.name === 'string'
+    && typeof node.source === 'string' && typeof node.endpoint === 'string')
+}
+
 function isVehicle(node: RuntimeNode): node is RuntimeNode & { type: 'UAV' | 'USV' } {
   return node.type === 'UAV' || node.type === 'USV'
 }

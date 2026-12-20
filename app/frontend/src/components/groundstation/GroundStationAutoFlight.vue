@@ -3,7 +3,7 @@ import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
 import { fetchFcuOperation, sendFcuFlightAction, type FcuOperation, type FcuSnapshot } from '@/api/flightController'
 import { groundStationVehicleKey } from '@/composables/useGroundStationVehicle'
 import { useAuthStore } from '@/stores/auth'
-const props=defineProps<{snapshot:FcuSnapshot}>()
+const props=defineProps<{snapshot:FcuSnapshot; snapshotFresh:boolean}>()
 const vehicle=inject(groundStationVehicleKey)!
 const auth=useAuthStore()
 const dialog=ref<HTMLDialogElement|null>(null)
@@ -17,7 +17,15 @@ let timer:ReturnType<typeof setInterval>|undefined
 let generation=0
 const raw=computed(()=>vehicle.adapterDevice.value)
 const modeLabel=computed(()=>raw.value?.customMode==null?'未知':({0:'STABILIZE',2:'ALT_HOLD',3:'AUTO',4:'GUIDED',5:'LOITER',6:'RTL',9:'LAND',16:'POSHOLD'} as Record<number,string>)[raw.value.customMode]??String(raw.value.customMode))
-const progressFresh=computed(()=>!!props.snapshot.missionProgress?.receivedAtMs && vehicle.clock.value-props.snapshot.missionProgress.receivedAtMs>=0 && vehicle.clock.value-props.snapshot.missionProgress.receivedAtMs<5000)
+const progressFresh = computed(() => {
+  const at = props.snapshot.missionProgress?.receivedAtMs
+  return props.snapshotFresh && !!at && vehicle.clock.value - at >= -1000 && vehicle.clock.value - at < 5000
+})
+const landed = computed(() => props.snapshotFresh ? props.snapshot.landedState : null)
+const reachedTime = computed(() => {
+  const at = props.snapshot.missionProgress?.reachedAtMs
+  return at && Number.isFinite(new Date(at).getTime()) ? new Date(at).toLocaleTimeString('zh-CN') : ''
+})
 const missionState=computed(()=>progressFresh.value?({0:'未知',1:'无任务',2:'未启动',3:'任务活动中',4:'已暂停',5:'任务指令执行完成'} as Record<number,string>)[props.snapshot.missionProgress?.missionState??0]??'未知':'任务进度已过期或尚未收到')
 const available=computed(()=>auth.user?.role==='ADMIN' && props.snapshot.missionExecutionEnabled && raw.value?.online && raw.value.armed && !submitting.value && job.value?.status!=='RUNNING')
 watch(()=>vehicle.selectedDeviceCode.value,()=>{++generation;clearInterval(timer);dialog.value?.close?.();pending.value=null;confirmed.value=false;job.value=null;error.value='';submitting.value=false})
@@ -47,13 +55,12 @@ onBeforeUnmount(()=>{++generation;clearInterval(timer)})
 <template>
 <section class="auto-flight" v-if="snapshot.missionExecutionEnabled">
   <h2>真实 AUTO 航线与飞行控制</h2>
-  <p>实时飞控模式：<strong>{{ modeLabel }}</strong> · {{raw?.armed==null?'解锁状态未知':raw.armed?'已解锁':'未解锁'}}</p>
-  <p>启动方式：在“航点规划”中选择“真实 AUTO 航线”，下发、回读核对并单独确认后执行。</p>
-  <p>飞控任务状态：{{missionState}}</p>
-  <p v-if="progressFresh">当前任务序号 {{snapshot.missionProgress?.currentSeq}} · 飞控任务总项数 {{snapshot.missionProgress?.total || '未知'}}</p>
-  <p v-if="snapshot.missionProgress?.lastReachedSeq!=null">最近到达任务序号 {{snapshot.missionProgress.lastReachedSeq}}（{{new Date(snapshot.missionProgress.reachedAtMs!).toLocaleTimeString()}}）</p>
-  <p>着陆状态：{{snapshot.landedState===1?'飞控确认在地面':snapshot.landedState===2?'飞控报告在空中':snapshot.landedState===3?'起飞中':snapshot.landedState===4?'着陆中':'尚未收到新鲜状态'}}</p>
-  <p>任务序号含 HOME、起飞和速度项，不等同于地图航点编号。启动成功不代表航线或降落完成；这里仅显示真实回传。</p>
+  <p>模式 <strong>{{ modeLabel }}</strong> · {{raw?.armed==null?'解锁状态未知':raw.armed?'已解锁':'未解锁'}}</p>
+  <p>{{missionState}}</p>
+  <p>启动后仍需核对任务进度和着陆状态。</p>
+  <p v-if="progressFresh" title="飞控任务序号包含 HOME、起飞和速度项，与地图航点编号不同">飞控序号 {{snapshot.missionProgress?.currentSeq ?? '—'}} · 共 {{snapshot.missionProgress?.total ?? '—'}} 项</p>
+  <p v-if="progressFresh && snapshot.missionProgress?.lastReachedSeq != null && reachedTime">最近到达 {{snapshot.missionProgress.lastReachedSeq}} · {{reachedTime}}</p>
+  <p>着陆状态 · {{landed===1?'飞控确认在地面':landed===2?'飞控报告在空中':landed===3?'起飞中':landed===4?'着陆中':'等待最新状态'}}</p>
   <div class="buttons"><button v-for="(label,action) in labels" :key="action" :disabled="!available" @click="open(action)">{{label}}</button></div>
   <p v-if="job" role="status">{{job.detail}} · {{job.status}}</p>
   <p v-if="error" role="alert">{{error}}</p>
@@ -65,5 +72,18 @@ onBeforeUnmount(()=>{++generation;clearInterval(timer)})
 </section>
 </template>
 <style scoped>
-.auto-flight{margin-top:14px;padding:12px;border:1px solid #82704e;border-radius:6px;font-size:12px}.auto-flight h2{font-size:14px;margin:0 0 8px}.auto-flight p{line-height:1.6}.buttons{display:flex;gap:8px;flex-wrap:wrap}.auto-flight button{background:#302a22;color:#ffdc9a;border:1px solid #635438;border-radius:5px;padding:7px 10px;cursor:pointer}.auto-flight button:disabled{opacity:.45;cursor:default}.auto-flight dialog{background:#252a2e;color:#edf0f2;border:1px solid #82704e;border-radius:8px;max-width:420px;padding:20px}.auto-flight dialog::backdrop{background:#000a}.auto-flight label{display:block;margin:12px 0}.auto-flight [role=alert]{color:#ffb99a}
+.auto-flight { margin-top: 8px; padding: 9px; border: 1px solid #edbd8d; border-radius: 6px; font-size: 12px; }
+.auto-flight h2 { font-size: 14px; margin: 0 0 8px; }
+.auto-flight p { line-height: 1.5; margin: 4px 0; }
+.buttons { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.auto-flight > .buttons button { flex: 1 0 auto; }
+.auto-flight button { background: var(--ui-selected); color: var(--ui-blue); border: 1px solid #bdd0ff; border-radius: 5px; padding: 7px 10px; cursor: pointer; }
+.auto-flight button:disabled { cursor: default; }
+.auto-flight dialog { background: var(--ui-panel); color: var(--ui-ink); border: 1px solid #edbd8d; border-radius: 8px; max-width: 420px; padding: 20px; }
+.auto-flight dialog::backdrop { background: #16254457; }
+.auto-flight label { display: block; margin: 12px 0; }
+.auto-flight [role=alert] { color: var(--ui-danger); }
+
+.auto-flight h2, .auto-flight dialog label { color: var(--ui-warn); }
+.auto-flight dialog .buttons button:last-child:enabled { background: #fff0f1; color: var(--ui-danger); border-color: #f2adb5; }
 </style>

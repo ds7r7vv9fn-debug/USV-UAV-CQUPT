@@ -1,7 +1,17 @@
 <script setup lang="ts">
+import { localEdition } from '@/portable/edition'
+import ContextHelp from '@/components/common/ContextHelp.vue'
 import {
   Anchor,
   AudioLines,
+  BatteryMedium,
+  ChevronDown,
+  Crosshair,
+  Layers3,
+  Radio,
+  Route as RouteIcon,
+  Signal,
+  SlidersHorizontal,
   CircleStop,
   ChevronRight,
   LocateFixed,
@@ -13,7 +23,7 @@ import {
   ShieldAlert,
 } from '@lucide/vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, provide, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import ConsoleLayout from '@/components/layout/ConsoleLayout.vue'
@@ -31,6 +41,19 @@ import { issueRuntimeCommand } from '@/api/runtimeControl'
 import { syncSystemOverviewVoiceContext } from '@/api/voiceControl'
 import type { RuntimeCommandStatus, RuntimeCommandType } from '@/api/runtimeControl'
 import { issueSingleDeviceCommand } from '@/services/singleDeviceControl'
+import { nodeMonitoringKey, useNodeMonitoring } from '@/composables/useNodeMonitoring'
+import { buildNodeCommunicationRows, normalizeNodeCode } from '@/utils/nodeCommunication'
+import {
+  currentControlState,
+  expectedObservationDevices,
+  isUsvSafetyStop,
+  overviewCommandBlock,
+  overviewDeviceConnection,
+  overviewMissionBlock,
+  overviewPoseStatus,
+  overviewTelemetry,
+  overviewUnityStatus,
+} from '@/utils/overviewStatus'
 import { useMonitoringStore } from '@/stores/monitoring'
 import { useRealtimeStore } from '@/stores/realtime'
 import { useActiveExperimentStore } from '@/stores/activeExperiment'
@@ -76,6 +99,8 @@ class PostMissionAlgorithmRuntimeError extends Error {
 }
 
 const monitoringStore = useMonitoringStore()
+const nodeMonitor = useNodeMonitoring()
+provide(nodeMonitoringKey, nodeMonitor)
 const route = useRoute()
 const realtimeStore = useRealtimeStore()
 const activeExperimentStore = useActiveExperimentStore()
@@ -119,7 +144,6 @@ const unityBridgeStore = useUnityBridgeStore()
 const unityViewportStore = useUnityViewportStore()
 const selectedDeviceCode = ref('')
 const selectedCameraMode = ref('overview')
-const unityConnection = ref('等待 WebGL 构建')
 const lastUnityEvent = ref('暂无 Unity 回传事件')
 const unityCommandState = ref('等待控制指令')
 const commandBusy = ref(false)
@@ -226,15 +250,6 @@ function setUnityZoom(event: Event) {
   sendCameraControl('setZoom', value)
 }
 
-const expectedObservationDevices = [
-  { code: 'uav-01', name: '真实机载电脑', type: 'UAV' as const },
-  { code: 'uav-02', name: '协同无人机 2', type: 'UAV' as const },
-  { code: 'uav-03', name: '协同无人机 3', type: 'UAV' as const },
-  { code: 'usv-01', name: '协同无人艇 1', type: 'USV' as const },
-  { code: 'usv-02', name: '协同无人艇 2', type: 'USV' as const },
-  { code: 'usv-03', name: '协同无人艇 3', type: 'USV' as const },
-]
-
 function normalizeDeviceCode(code: string) {
   return code.trim().toLowerCase()
 }
@@ -243,23 +258,25 @@ function hasRuntimePosition(node: RuntimeNode) {
   return node.positionX !== null && node.positionY !== null && node.positionZ !== null
 }
 
+const expectedCodes = expectedObservationDevices.map(device => device.code)
 const runtimeNodeByCode = computed(() => {
   const map = new Map<string, RuntimeNode>()
-  monitoringStore.nodes.forEach((node) => map.set(normalizeDeviceCode(node.code), node))
+  for (const node of nodeMonitor.nodes.value) map.set(normalizeNodeCode(node.code), node)
   return map
 })
-
-const displayedNodes = computed(() =>
-  monitoringStore.nodes.filter((node) => ['UAV', 'USV', 'ROS_NODE', 'UNITY_NODE', 'LIGHTHOUSE'].includes(node.type)),
-)
+const communicationRows = computed(() => {
+  const rows = buildNodeCommunicationRows(
+    expectedCodes, nodeMonitor.nodes.value, nodeMonitor.now.value,
+    nodeMonitor.observedAt.value, nodeMonitor.available.value,
+  )
+  return rows.map(row => overviewDeviceConnection(row, runtimeNodeByCode.value.get(row.code)))
+})
 
 const selectableDevices = computed(() => {
   return expectedObservationDevices.map((expected, index) => {
     const runtime = runtimeNodeByCode.value.get(normalizeDeviceCode(expected.code))
-    if (runtime) {
-      return expected.code === 'uav-01'
-        ? { ...runtime, name: expected.name }
-        : runtime
+    if (runtime?.type === expected.type) {
+      return { ...runtime, code: expected.code, name: expected.code === 'uav-01' ? expected.name : runtime.name }
     }
     return {
       id: -(index + 1),
@@ -309,15 +326,10 @@ const quickControlDevices = computed(() => {
   }))
 })
 const overviewUnityChannel = computed(() => unityBridgeStore.channels.SYSTEM_OVERVIEW)
-const unityCameraReady = computed(() =>
-  overviewUnityChannel.value.connected
-  && overviewUnityChannel.value.platformReady
-  && overviewUnityChannel.value.cameraReady,
-)
-const unityControlReady = computed(() =>
-  overviewUnityChannel.value.connected
-  && overviewUnityChannel.value.platformReady,
-)
+const unityStatus = computed(() => overviewUnityStatus(overviewUnityChannel.value))
+const unityReady = computed(() => unityStatus.value.ready)
+const unityCameraReady = computed(() => unityReady.value && overviewUnityChannel.value.cameraReady)
+const unityControlReady = computed(() => unityStatus.value.controlReady)
 
 function selectedOrDefaultDeviceCode(preferredType?: 'UAV' | 'USV') {
   const devices = selectableDevices.value.filter((device) => !preferredType || device.type === preferredType)
@@ -343,22 +355,16 @@ function ensureOverviewCamera(force = false) {
   lastUnityEvent.value = 'switchCamera:overview:initial'
 }
 
-const realtimeVehicles = computed(() => realtimeStore.poseBatch?.payload.vehicles ?? [])
-const rosBridgeOnline = computed(() => realtimeStore.connected && isPoseBatchLive(realtimeStore.poseBatch, freshnessClock.value))
-const unityReady = computed(() => unityConnection.value.includes('Unity WebGL 已连接'))
-const realtimePoseCount = computed(
-  () => rosBridgeOnline.value ? realtimeVehicles.value.filter(
-    vehicle => vehicle.fresh !== false && vehicle.positionValid !== false && vehicle.localPositionEnuM,
-  ).length : 0,
-)
-const onlineNodeCount = computed(() => displayedNodes.value.filter((node) => node.status === 'ONLINE').length)
-const onlineVehicleCount = computed(() => realtimePoseCount.value)
-const taskStateText = computed(() => {
-  if (!unityReady.value) return '等待 Unity'
-  if (rosBridgeOnline.value && realtimePoseCount.value > 0) return '实时同步'
-  if (rosBridgeOnline.value) return '等待位姿'
-  return '演示预览'
-})
+const rosPose = computed(() => overviewPoseStatus(
+  realtimeStore.poseBatch, realtimeStore.connected, Math.max(freshnessClock.value, Date.now()), expectedCodes,
+))
+const realtimePoseCount = computed(() => rosPose.value.count)
+const rosBridgeOnline = computed(() => realtimePoseCount.value > 0)
+const onlineNodeCount = computed(() => communicationRows.value.filter(row => row.state === 'online').length)
+const nodeStatusLabel = computed(() => localEdition ? '本地浏览' : nodeMonitor.available.value
+  ? `${onlineNodeCount.value}/${expectedCodes.length} 载具在线`
+  : '载具待检测')
+
 const trajectoryLive = computed(() => {
   freshnessClock.value
   const frame = trajectoryStore.frame
@@ -394,11 +400,15 @@ const missionReadinessText = computed(() =>
 )
 
 const overviewFleetCards = computed(() =>
-  selectableDevices.value.map((device) => {
-    const code = normalizeDeviceCode(device.code)
-    const state = normalizeOperationalState(operationalStates.value[code], device.type === 'UAV' ? 'UAV' : 'USV')
+  selectableDevices.value.map((device, index) => {
+    const code = device.code
+    const communication = communicationRows.value[index]!
+    const telemetry = overviewTelemetry(device, communication)
+    const state = communication.state === 'online'
+      ? normalizeOperationalState(currentControlState(device, freshnessClock.value))
+      : 'UNKNOWN'
     const labels: Record<string, string> = {
-      UNKNOWN: '等待遥测', GROUNDED: '地面待命', TAKING_OFF: '起飞中', AIRBORNE: '空中执行',
+      UNKNOWN: '状态未知', GROUNDED: '地面待命', TAKING_OFF: '起飞中', AIRBORNE: '空中执行',
       HOLDING: '安全保持', RETURNING: '返航中', LANDING: '降落中', MOORED: '靠泊待命',
       DEPARTING: '离泊中', SAILING: '航行中', STOPPED: '已停止', ERROR: '异常',
     }
@@ -406,11 +416,16 @@ const overviewFleetCards = computed(() =>
       ...device,
       code,
       state,
-      stateLabel: labels[state] ?? state,
+      stateLabel: labels[state] ?? '状态未知',
+      communication,
+      telemetryStale: !telemetry.live,
+      telemetryLabel: telemetry.label,
       feedback: commandFeedback.value[code],
-      batteryPercent: clampPercent(device.batteryLevel),
-      linkQuality: clampPercent(device.linkQualityPercent),
-      hasGeoCoordinate: device.latitude !== null && device.longitude !== null,
+      batteryPercent: telemetry.live ? clampPercent(device.batteryLevel) : null,
+      linkQuality: communication.qualityPercent,
+      hasGeoCoordinate: telemetry.live && Number.isFinite(device.latitude) && Number.isFinite(device.longitude),
+      positionX: telemetry.live ? device.positionX : null,
+      positionZ: telemetry.live ? device.positionZ : null,
     }
   }),
 )
@@ -470,14 +485,14 @@ const overviewMissionActionLabel = computed(() =>
     : overviewRuntimeState.value === 'CANCELLING'
       ? '终止中'
       : overviewMissionTerminal.value
-        ? '再次执行'
+        ? '重新准备'
         : overviewMissionRunning.value ? '终止任务' : '启动任务',
 )
 const overviewMissionStateText = computed(() => {
   const labels: Record<string, string> = {
     IDLE: '任务未启动',
     READY: '任务待执行',
-    STARTING: '启动命令已确认',
+    STARTING: '等待启动确认',
     RUNNING: '围捕执行中',
     CANCELLING: '终止中',
     CANCELLED: '任务已终止',
@@ -486,20 +501,23 @@ const overviewMissionStateText = computed(() => {
   }
   return labels[overviewRuntimeState.value] ?? overviewRuntimeState.value
 })
-const overviewMissionActionDisabled = computed(() => {
-  if (commandBusy.value) return true
-  if (overviewRuntimeState.value === 'STARTING' || overviewRuntimeState.value === 'CANCELLING') return true
-  if (overviewMissionCanPrepare.value) return false
-  if (overviewRuntimeMode.value === 'REAL' && overviewRuntimeState.value === 'IDLE' && realValidationReady.value) return false
-  if (realMissionRuntimeStore.canRetry) return false
-  return !unityControlReady.value || (!realMissionRuntimeStore.canStart && !realMissionRuntimeStore.canCancel)
-})
+const overviewMissionBlockReason = computed(() => localEdition ? '连接平台并登录后可操作任务' : overviewMissionBlock({
+  state: overviewRuntimeState.value,
+  busy: commandBusy.value,
+  prepare: overviewMissionCanPrepare.value,
+  canRetry: realMissionRuntimeStore.canRetry,
+  controls: unityControlReady.value,
+  real: overviewRuntimeMode.value === 'REAL',
+  poseCount: realtimePoseCount.value,
+  expectedCount: expectedCodes.length,
+}))
 
-const realValidationReady = computed(() =>
-  rosBridgeOnline.value
-  && unityControlReady.value
-  && realtimePoseCount.value >= 6,
-)
+function requireLiveMissionInputs() {
+  const pose = overviewPoseStatus(realtimeStore.poseBatch, realtimeStore.connected, Date.now(), expectedCodes)
+  if (!unityControlReady.value || pose.count !== expectedCodes.length) {
+    throw new Error('等待 Unity 控制桥及全部 ROS 实时位姿就绪')
+  }
+}
 
 function sendVirtualScenario(algorithmCode = selectedOverviewAlgorithm.value) {
   virtualScenarioRunId.value = Date.now()
@@ -545,23 +563,16 @@ const selectedOverviewActions = computed<OverviewQuickAction[]>(() => {
   ]
 })
 
-function authoritativeUavControlState(device: RuntimeNode | undefined) {
-  freshnessClock.value
-  const receivedAt = device?.controlStateReceivedAt ? Date.parse(device.controlStateReceivedAt) : 0
-  if (device?.controlStateFresh !== true
-    || device.controlConnectionState !== 'ONLINE'
-    || receivedAt <= 0
-    || Date.now() - receivedAt > 2000) return 'UNKNOWN'
-  return device.controlOperationalState ?? 'UNKNOWN'
+function commandBlockReason(action: OverviewQuickAction) {
+  if (localEdition) return '本地浏览不提供实机控制，请先连接平台并登录'
+  return overviewCommandBlock(action.commandType, selectedOverviewDevice.value, commandBusy.value)
 }
 
-function isSelectedOverviewActionAllowed(action: OverviewQuickAction) {
-  if (action.commandType !== 'UAV_TAKEOFF') return true
-  return true
-}
-
-function isUsvSafetyStop(commandType: RuntimeCommandType) {
-  return commandType === 'USV_STOP' || commandType === 'USV_EMERGENCY_STOP'
+function overviewActionTitle(action: OverviewQuickAction) {
+  const note = action.commandType === 'UAV_TAKEOFF' && selectedOverviewDevice.value?.code === 'uav-01'
+    ? '五秒电机测试：MAIN1，1150 μs；飞控保持未解锁，须已拆桨' : action.label
+  const reason = commandBlockReason(action)
+  return reason ? `${note} · ${reason}` : note
 }
 
 function clampPercent(value: number | null | undefined) {
@@ -577,21 +588,12 @@ function formatLocalPosition(value: number | null | undefined) {
   return value === null || value === undefined || !Number.isFinite(value) ? '--' : `${value.toFixed(1)}m`
 }
 
-function runtimeStatusLabel(status?: string | null) {
-  const labels: Record<string, string> = {
-    ONLINE: '在线',
-    OFFLINE: '离线',
-    UNKNOWN: '等待遥测',
-    MAINTENANCE: '维护中',
-  }
-  return labels[status ?? 'UNKNOWN'] ?? status ?? '等待遥测'
-}
-
-function telemetryTooltip(device: RuntimeNode) {
-  if (!device.telemetryAt) return '尚未收到设备遥测'
-  const source = device.telemetrySource || device.source || 'UNKNOWN'
-  const timestamp = new Date(device.telemetryAt).toLocaleString('zh-CN', { hour12: false })
-  return `${device.telemetryStale ? '遥测已超时' : '实时遥测'} · ${source} · ${timestamp}`
+function telemetryTooltip(device: (typeof overviewFleetCards.value)[number]) {
+  const source = device.telemetrySource || device.source
+  const at = Date.parse(device.telemetryAt ?? '')
+  const time = Number.isFinite(at) ? new Date(at).toLocaleString('zh-CN', { hour12: false }) : ''
+  const command = device.feedback && `最近指令 ${device.feedback}`
+  return [device.communication.reason, device.telemetryLabel, source, time, command].filter(Boolean).join(' · ')
 }
 
 function linkBarActive(value: number | null, index: number) {
@@ -605,7 +607,6 @@ async function issueSelectedQuickCommand(action: OverviewQuickAction) {
     ElMessage.error('没有可控制的设备')
     return
   }
-  if (!isSelectedOverviewActionAllowed(action)) return
   await issueOverviewQuickCommandForDevice(action, device.code)
 }
 
@@ -614,6 +615,13 @@ async function issueOverviewQuickCommandForDevice(
   deviceCode: string,
   options: { voiceRequestId?: string } = {},
 ) {
+  const device = overviewFleetCards.value.find(item => item.code === deviceCode)
+  const reason = overviewCommandBlock(action.commandType, device, commandBusy.value)
+  if (reason) {
+    ElMessage.warning(reason)
+    return
+  }
+  if (options.voiceRequestId) ElMessage.info('已识别“一号无人机起飞”，正在执行五秒电机测试')
   await sendVehicleCommand({
     commandType: action.commandType,
     deviceCodes: [deviceCode],
@@ -643,11 +651,11 @@ async function handlePhysicalTakeoffRequest(payload: { requestId: string; transc
     return
   }
   const takeoffAction: OverviewQuickAction = { label: '起飞', commandType: 'UAV_TAKEOFF', icon: PlaneTakeoff }
-  ElMessage.info('已识别“一号无人机起飞”，正在执行五秒电机测试')
   await issueOverviewQuickCommandForDevice(takeoffAction, device.code, { voiceRequestId: payload.requestId })
 }
 
 async function handleOverviewMissionToggle() {
+  if (overviewMissionBlockReason.value) return
   if (overviewMissionCanPrepare.value) {
     await retryOverviewMission()
     return
@@ -1152,7 +1160,8 @@ async function sendOverviewFleetCommand(
   for (const device of devices) {
     if (commandType === 'UAV_TAKEOFF') {
       const runtimeDevice = overviewFleetCards.value.find(item => item.code === normalizeDeviceCode(device.code))
-      const controlState = authoritativeUavControlState(runtimeDevice)
+      const controlState = runtimeDevice?.communication.state === 'online'
+        ? currentControlState(runtimeDevice, Date.now()) : 'UNKNOWN'
       if (controlState === 'AIRBORNE') alreadySatisfied += 1
       else if (controlState === 'GROUNDED') eligible.push(device.code)
       else invalid += 1
@@ -1292,9 +1301,7 @@ async function triggerRealOverviewMissionStart(detail: MissionDetail) {
 
 async function startOverviewMission() {
   if (overviewRuntimeMode.value === 'REAL') {
-    if (!realValidationReady.value) {
-      throw new Error('真实验证链路未就绪：等待 ROS Gateway、Unity 控制桥和 6 路真实位姿数据')
-    }
+    requireLiveMissionInputs()
     const current = await loadOverviewMission()
     if (!overviewMissionId.value) throw new Error('未找到真实任务')
     if (overviewMissionStatus.value === 'RUNNING' || overviewMissionStatus.value === 'PAUSED') {
@@ -1305,6 +1312,8 @@ async function startOverviewMission() {
     if (overviewMissionStatus.value !== 'READY') {
       throw new Error(`当前真实任务状态为 ${overviewMissionStatus.value}，不能启动`)
     }
+    // The mission refresh may outlive the last valid pose batch.
+    requireLiveMissionInputs()
     const confirmed = await runOverviewMissionAction('start')
     sendRealOverviewScenario(confirmed)
     return
@@ -1473,14 +1482,12 @@ function forwardPointCloudFrameToUnity(value: PointCloudLatest) {
 }
 
 function handleUnityReady() {
-  unityConnection.value = 'Unity WebGL 已连接'
   lastUnityEvent.value = 'sceneLoaded'
   pushRealtimePoseFrameToUnity()
 }
 
 function handleUnityMessage(message: UnityMessage) {
   const payload = message.payload ?? {}
-  unityConnection.value = payload.source === 'mock' ? 'Unity Mock 已接入' : 'Unity WebGL 已连接'
   lastUnityEvent.value = message.type
 
   if (message.type === 'scenarioLoaded' && payload.success === true) {
@@ -1500,10 +1507,6 @@ function handleUnityMessage(message: UnityMessage) {
     const success = payload.success === true
     const deviceCode = normalizeDeviceCode(String(payload.deviceCode ?? ''))
     if (deviceCode) {
-      commandFeedback.value = {
-        ...commandFeedback.value,
-        [deviceCode]: success ? 'SUCCEEDED' : 'FAILED',
-      }
       if (success) {
         const unityState = normalizeOperationalState(
           status.split(':', 1)[0]?.trim(),
@@ -1567,7 +1570,6 @@ function handleUnityMessage(message: UnityMessage) {
 }
 
 function handleUnityError(message: string) {
-  unityConnection.value = 'Unity WebGL 加载失败'
   lastUnityEvent.value = 'unityError'
   ElMessage.error(message)
 }
@@ -1577,6 +1579,7 @@ onMounted(() => {
   selectedOrDefaultDeviceCode()
   unityViewportStore.show('dashboard')
   freshnessTimer = window.setInterval(() => { freshnessClock.value = Date.now() }, 500)
+  if (localEdition) return
   overviewVoiceContextTimer = window.setInterval(() => {
     void syncOverviewVoiceContext().catch(() => undefined)
   }, 3000)
@@ -1699,10 +1702,9 @@ watch(
 )
 
 watch(
-  () => unityBridgeStore.connected,
-  (connected) => {
-    if (connected) handleUnityReady()
-    else if (!unityBridgeStore.error) unityConnection.value = '等待 WebGL 构建'
+  unityReady,
+  (ready) => {
+    if (ready) handleUnityReady()
   },
   { immediate: true },
 )
@@ -1750,10 +1752,10 @@ watch((): WorkspaceHeaderState => ({
   deviceCode: selectedDeviceCode.value.toUpperCase(),
   deviceContext: selectedCameraMode.value === 'device-follow' ? '设备跟随' : '全局态势',
   statuses: [
-    { label: `ROS ${rosBridgeOnline.value ? '在线' : '离线'}`, tone: rosBridgeOnline.value ? 'online' : 'offline' },
-    { label: `Unity ${unityReady.value ? '在线' : '等待'}`, tone: unityReady.value ? 'online' : 'offline' },
-    { label: `${onlineVehicleCount.value}/6 实时位姿`, tone: 'info' },
-    { label: `${onlineNodeCount.value}/${displayedNodes.value.length} 节点正常`, tone: 'offline' },
+    { label: localEdition ? 'ROS 未接入' : `ROS ${rosPose.value.label}`, tone: localEdition ? 'info' : rosBridgeOnline.value ? 'online' : 'offline' },
+    { label: `Unity ${unityStatus.value.label}`, tone: unityControlReady.value ? 'online' : 'offline' },
+    { label: localEdition ? '无实时位姿' : `${realtimePoseCount.value}/${expectedCodes.length} 实时位姿`, tone: 'info' },
+    { label: nodeStatusLabel.value, tone: onlineNodeCount.value === expectedCodes.length ? 'online' : 'info' },
   ],
 }), status => emit('workspace-status', status), { immediate: true })
 </script>
@@ -1779,10 +1781,10 @@ watch((): WorkspaceHeaderState => ({
           <RouterLink :to="{ name: 'dashboard', query: { workspace: 'simulation' } }">算法仿真</RouterLink>
         </nav>
         <div class="overview-link-status">
-          <b :class="{ online: rosBridgeOnline }"><i></i>ROS {{ rosBridgeOnline ? '在线' : '离线' }}</b>
-          <b :class="{ online: unityReady }"><i></i>Unity {{ unityReady ? '在线' : '等待' }}</b>
-          <b class="pose"><i></i>{{ onlineVehicleCount }}/6 实时位姿</b>
-          <b><i></i>{{ onlineNodeCount }}/{{ displayedNodes.length }} 节点正常</b>
+          <b :class="{ online: rosBridgeOnline }"><i></i>ROS {{ rosPose.label }}</b>
+          <b :class="{ online: unityControlReady }"><i></i>Unity {{ unityStatus.label }}</b>
+          <b class="pose"><i></i>{{ realtimePoseCount }}/{{ expectedCodes.length }} 实时位姿</b>
+          <b :class="{ online: onlineNodeCount === expectedCodes.length }"><i></i>{{ nodeStatusLabel }}</b>
         </div>
       </header>
 
@@ -1795,6 +1797,39 @@ watch((): WorkspaceHeaderState => ({
           >
             <Teleport defer to="#shared-workspace-console-content" :disabled="!props.sharedShell">
               <div v-show="props.active || !props.sharedShell" class="workspace-console-content overview-console-content">
+            <section v-if="selectedOverviewDevice && props.sharedShell" class="observer-summary" aria-label="当前观察设备">
+              <div class="observer-caption">
+                <span>当前观察设备</span>
+                <span :class="{ connected: selectedOverviewDevice.communication.state === 'online' }" :title="selectedOverviewDevice.communication.reason">
+                  <i />{{ selectedOverviewDevice.communication.stateLabel }}
+                </span>
+              </div>
+              <div class="observer-identity">
+                <VehicleGlyph :type="selectedOverviewDevice.type === 'UAV' ? 'UAV' : 'USV'" />
+                <div>
+                  <strong>{{ selectedOverviewDevice.code.toUpperCase() }}</strong>
+                  <span>{{ selectedOverviewDevice.name }}</span>
+                </div>
+              </div>
+              <dl class="observer-data">
+                <div>
+                  <dt><BatteryMedium :size="15" />剩余电量</dt>
+                  <dd>{{ selectedOverviewDevice.batteryPercent === null ? '—' : selectedOverviewDevice.batteryPercent + '%' }}</dd>
+                </div>
+                <div>
+                  <dt title="按查询时的心跳年龄估算，并非实测无线信号"><Signal :size="15" />心跳新鲜度</dt>
+                  <dd>{{ selectedOverviewDevice.linkQuality === null ? '—' : selectedOverviewDevice.linkQuality + '%' }}</dd>
+                </div>
+                <div>
+                  <dt>{{ selectedOverviewDevice.hasGeoCoordinate ? '经度' : '东向位置' }}</dt>
+                  <dd>{{ selectedOverviewDevice.hasGeoCoordinate ? formatCoordinate(selectedOverviewDevice.longitude) : formatLocalPosition(selectedOverviewDevice.positionX) }}</dd>
+                </div>
+                <div>
+                  <dt>{{ selectedOverviewDevice.hasGeoCoordinate ? '纬度' : '北向位置' }}</dt>
+                  <dd>{{ selectedOverviewDevice.hasGeoCoordinate ? formatCoordinate(selectedOverviewDevice.latitude) : formatLocalPosition(selectedOverviewDevice.positionZ) }}</dd>
+                </div>
+              </dl>
+            </section>
             <details class="task-console-section overview-voice-control">
               <summary>
                 <span class="task-console-section-title"><AudioLines :size="16" />语音控制</span>
@@ -1819,6 +1854,12 @@ watch((): WorkspaceHeaderState => ({
               target-source="系统总览 · 当前任务"
               @select="selectDevice"
             />
+            <section v-if="props.sharedShell && overviewRuntimeMode === 'REAL'" class="overview-readiness" aria-label="实机连接状态">
+              <h4><Radio :size="16" />实机连接</h4>
+              <div>ROS 位姿 <span :class="{ connected: rosBridgeOnline }">{{ rosPose.label }}</span></div>
+              <div>Unity 控制桥 <span :class="{ connected: unityControlReady }">{{ unityStatus.label }}</span></div>
+              <div>实时位姿 <span :class="{ connected: realtimePoseCount === expectedCodes.length }">{{ realtimePoseCount }} / {{ expectedCodes.length }}</span></div>
+            </section>
               </div>
             </Teleport>
           </TaskConsoleShell>
@@ -1830,42 +1871,50 @@ watch((): WorkspaceHeaderState => ({
           <Teleport defer to="#shared-workspace-toolbar-content" :disabled="!props.sharedShell">
             <div v-show="props.active || !props.sharedShell" class="overview-taskbar overview-toolbar-content">
           <div class="overview-taskbar-title">
-            <h3>海空协同任务</h3>
+            <h3>海空协同任务 <span class="overview-mode-tag" :class="{ virtual: localEdition || overviewRuntimeMode === 'VIRTUAL_SIMULATION' }">{{ localEdition ? '本地浏览' : overviewRuntimeMode === 'REAL' ? '实机模式' : overviewRuntimeModeLabel }}</span></h3>
             <span :title="overviewMissionName">{{ overviewMissionName }}</span>
           </div>
           <label class="overview-taskbar-algorithm">
-            <select aria-label="执行算法" :value="selectedOverviewAlgorithm" :disabled="overviewMissionRunning || commandBusy" @change="selectOverviewAlgorithm(($event.target as HTMLSelectElement).value)">
+            <SlidersHorizontal :size="15" aria-hidden="true" />
+            <select aria-label="执行算法" :title="overviewSelectedAlgorithm?.name" :value="selectedOverviewAlgorithm" :disabled="overviewMissionRunning || commandBusy" @change="selectOverviewAlgorithm(($event.target as HTMLSelectElement).value)">
               <option v-for="algorithm in enabledOverviewAlgorithms" :key="algorithm.code" :value="algorithm.code">{{ algorithm.name }}</option>
             </select>
+            <ChevronDown :size="15" aria-hidden="true" />
             <small v-if="overviewSelectedAlgorithm" :title="`完整版本：${overviewSelectedAlgorithm.version}`">v{{ overviewSelectedAlgorithm.version.replace(/^v/i, '').split('-')[0] }}</small>
           </label>
-          <div class="overview-taskbar-views" aria-label="Unity 视角切换">
+          <Teleport v-if="dashboardViewActive && route.query.workspace !== 'simulation'" to="#unity-runtime-overlay-system-overview-overview-unity-01">
+          <div class="overview-taskbar-views overview-map-views" aria-label="Unity 视角切换">
             <button
               v-for="mode in cameraModes"
               :key="mode.value"
               type="button"
               :class="{ active: selectedCameraMode === mode.value }"
+              :aria-pressed="selectedCameraMode === mode.value"
               :disabled="cameraCommandBusy || !unityCameraReady"
               @click="switchCamera(mode.value)"
             >
-              {{ mode.label }}
+              <component :is="mode.value === 'overview' ? Layers3 : Crosshair" :size="15" />{{ mode.label }}
             </button>
             <button
               type="button"
-              :class="{ active: !unityBridgeStore.trajectoryVisible }"
+              class="trajectory-toggle"
+              :class="{ active: unityBridgeStore.trajectoryVisible }"
               :disabled="!unityBridgeStore.connected || unityBridgeStore.trajectoryTogglePending"
-              :aria-pressed="!unityBridgeStore.trajectoryVisible"
+              :aria-pressed="unityBridgeStore.trajectoryVisible"
               @click="toggleUnityTrajectory"
             >
-              {{ unityBridgeStore.trajectoryVisible ? '隐藏轨迹' : '显示轨迹' }}
+              <RouteIcon :size="15" />{{ unityBridgeStore.trajectoryVisible ? '隐藏轨迹' : '显示轨迹' }}
             </button>
           </div>
+          </Teleport>
           <div class="overview-taskbar-action">
             <span class="overview-taskbar-state" :data-state="overviewRuntimeState" role="status"><i aria-hidden="true"></i>{{ overviewMissionStateText }}</span>
             <button
               type="button"
               :class="{ danger: overviewMissionRunning }"
-              :disabled="overviewMissionActionDisabled"
+              :disabled="!!overviewMissionBlockReason"
+              :title="overviewMissionBlockReason || overviewMissionActionLabel"
+              :aria-description="overviewMissionBlockReason || undefined"
               @click="handleOverviewMissionToggle"
             >
               <component :is="overviewMissionRunning ? CircleStop : Play" :size="18" />
@@ -1923,10 +1972,10 @@ watch((): WorkspaceHeaderState => ({
               aria-label="当前设备快捷控制"
             >
               <header>
-                <span>当前设备</span>
-                <strong>{{ selectedOverviewDevice.name }} · {{ selectedOverviewDevice.code.toUpperCase() }}</strong>
-                <b :class="(selectedOverviewDevice.status || 'UNKNOWN').toLowerCase()">
-                  {{ runtimeStatusLabel(selectedOverviewDevice.status) }}
+                <VehicleGlyph :type="selectedOverviewDevice.type === 'UAV' ? 'UAV' : 'USV'" size="small" />
+                <strong :title="selectedOverviewDevice.name">{{ selectedOverviewDevice.code.toUpperCase() }}</strong>
+                <b :class="selectedOverviewDevice.communication.state" :title="selectedOverviewDevice.communication.reason">
+                  {{ selectedOverviewDevice.communication.stateLabel }}
                 </b>
               </header>
               <div class="overview-selected-actions">
@@ -1935,13 +1984,14 @@ watch((): WorkspaceHeaderState => ({
                   :key="action.commandType"
                   type="button"
                   :class="{ danger: action.danger }"
-                  :title="action.commandType === 'UAV_TAKEOFF' && normalizeDeviceCode(selectedOverviewDevice.code) === 'uav-01'
-                    ? '五秒电机测试：MAIN1，1150 μs；飞控保持未解锁，须已拆桨' : action.label"
-                  :disabled="(commandBusy && !isUsvSafetyStop(action.commandType)) || !isSelectedOverviewActionAllowed(action)"
+                  :title="overviewActionTitle(action)"
+                  :aria-description="commandBlockReason(action) || undefined"
+                  :disabled="!!commandBlockReason(action)"
                   @click="issueSelectedQuickCommand(action)"
                 >
                   <component :is="action.icon" :size="19" :stroke-width="1.9" />
                   <span>{{ action.label }}</span>
+                  <small v-if="action.commandType === 'UAV_TAKEOFF' && normalizeDeviceCode(selectedOverviewDevice.code) === 'uav-01'">电机测试</small>
                 </button>
               </div>
             </section>
@@ -1958,7 +2008,10 @@ watch((): WorkspaceHeaderState => ({
       >
         <header class="overview-section-title">
           <h3>设备控制</h3>
-          <span>点击设备卡片切换观察视角与快捷指令</span>
+          <ContextHelp title="设备控制说明">
+            <p><strong>切换设备</strong>点击设备卡片，画面和快捷指令会切换到对应设备。操作前请核对设备编号和在线状态。</p>
+            <p><strong>查看状态</strong>Unity 就绪表示场景已加载。ROS 位姿和设备通信状态单独显示，未收到有效数据时请查看控制台中的平台节点。</p>
+          </ContextHelp>
         </header>
         <div class="overview-fleet-ribbon">
           <button
@@ -1974,12 +2027,13 @@ watch((): WorkspaceHeaderState => ({
               },
             ]"
             :title="telemetryTooltip(device)"
+            :aria-pressed="normalizeDeviceCode(selectedDeviceCode) === device.code"
             @click="selectDevice(device.code)"
           >
             <header>
-              <strong>{{ device.name }}</strong>
-              <b :class="(device.feedback || device.status || 'UNKNOWN').toLowerCase()">
-                {{ device.feedback === 'SUCCEEDED' ? '执行成功' : runtimeStatusLabel(device.status) }}
+              <strong :title="device.name">{{ device.code.toUpperCase() }}</strong>
+              <b :class="device.communication.state">
+                {{ device.communication.stateLabel }}
               </b>
             </header>
 
@@ -1991,8 +2045,9 @@ watch((): WorkspaceHeaderState => ({
                 :active="normalizeDeviceCode(selectedDeviceCode) === device.code"
               />
               <div>
+                <span class="overview-device-name" :title="device.name">{{ device.name }}</span>
                 <strong>{{ device.stateLabel }}</strong>
-                <span>{{ device.telemetryStale ? '遥测等待/超时' : '实时遥测' }}</span>
+                <span>{{ device.telemetryLabel }}</span>
               </div>
             </div>
 
@@ -2013,8 +2068,8 @@ watch((): WorkspaceHeaderState => ({
                 <i><em :style="{ width: `${device.batteryPercent ?? 0}%` }"></em></i>
                 <strong>{{ device.batteryPercent === null ? '--' : `${device.batteryPercent}%` }}</strong>
               </div>
-              <div class="overview-signal" title="链路质量基于运行心跳新鲜度">
-                <span>链路</span>
+              <div class="overview-signal" title="按查询时的心跳年龄估算，并非实测无线信号">
+                <span>心跳</span>
                 <i>
                   <em
                     v-for="bar in 4"

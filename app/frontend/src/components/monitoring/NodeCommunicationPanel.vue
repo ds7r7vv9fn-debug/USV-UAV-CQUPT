@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ContextHelp from '@/components/common/ContextHelp.vue'
 import { computed, inject, ref, watch } from 'vue'
 import { ChevronRight, Crosshair, Plane, Radio, Ship } from '@lucide/vue'
 
@@ -61,15 +62,22 @@ function targetState(state: string) {
         <span class="ncp-title"><Radio :size="16" aria-hidden="true" />平台节点</span>
         <span class="ncp-meta">{{ onlineCount }} / {{ rows.length }} 在线<ChevronRight :size="12" class="ncp-arrow" aria-hidden="true" /></span>
       </summary>
-      <p class="ncp-caption">按场景编号关联运行节点 · 非 Unity 虚拟状态</p>
+
       <div class="ncp-counts" aria-live="polite">
         <span class="online"><i />在线 <b>{{ onlineCount }}</b></span>
         <span class="delayed"><i />降级 <b>{{ delayedCount }}</b></span>
         <span class="offline"><i />离线 <b>{{ offlineCount }}</b></span>
         <span class="unknown"><i />未知 <b>{{ unknownCount }}</b></span>
       </div>
-      <div class="ncp-toolbar"><span>设备 / 状态 / 心跳</span><label><input v-model="abnormalOnly" type="checkbox" />只看异常<span class="ncp-sr">（{{ abnormalCount }} 台）</span></label></div>
-      <p v-if="monitor.error.value" class="ncp-notice" role="status">{{ monitor.error.value }}</p>
+      <div class="ncp-toolbar">
+        <span>设备 / 状态 / 心跳</span>
+        <ContextHelp title="平台节点说明">
+          <p><strong>节点匹配</strong>按场景中的设备编号匹配平台运行节点。Unity 中出现设备模型不代表设备在线。</p>
+          <p><strong>状态判断</strong>节点状态由平台心跳和监测结果决定。没有可用数据时显示未知。跟踪目标不计入通信节点。</p>
+        </ContextHelp>
+        <label><input v-model="abnormalOnly" type="checkbox" />只看异常<span class="ncp-sr">（{{ abnormalCount }} 台）</span></label>
+      </div>
+      <p v-if="monitor.error.value" class="ncp-notice" role="status" :title="monitor.error.value">节点监测暂不可用，状态未知</p>
       <p v-else-if="monitor.loading.value && monitor.observedAt.value === null" class="ncp-notice" role="status">正在获取节点状态…</p>
       <div v-for="row in visibleRows" :key="row.code" class="ncp-entry" :data-state="row.state" :data-node="row.code">
         <button
@@ -97,8 +105,7 @@ function targetState(state: string) {
           <p class="ncp-reason">{{ row.reason }}</p>
         </div>
       </div>
-      <p v-if="!visibleRows.length" class="ncp-empty">{{ rows.length ? '当前没有已确认的异常节点；未接入不计为离线。' : '生成场景后显示对应设备节点。' }}</p>
-      <div class="ncp-legend"><span class="online"><i />在线</span><span class="delayed"><i />降级</span><span class="offline"><i />离线</span><span class="unknown"><i />未知</span></div>
+      <p v-if="!visibleRows.length" class="ncp-empty">{{ rows.length ? '暂无已确认异常，未接入不计为离线。' : '生成场景后显示设备节点。' }}</p>
       <section class="ncp-target-section" data-test="tracked-targets" aria-label="场景目标">
         <h4>目标跟踪<span>{{ props.targets.length }} 个目标</span></h4>
         <p class="ncp-caption">{{ props.targetSource }} · 不计入通信节点</p>
@@ -122,12 +129,12 @@ function targetState(state: string) {
 .ncp-meta { font-size: 10px; color: #9bbabf; white-space: nowrap; }.ncp-arrow { flex-shrink: 0; color: #88bfb8; transition: transform .15s; }
 .ncp-panel[open] > .ncp-head { border-bottom: 1px solid #2b4b51; }.ncp-panel[open] > .ncp-head .ncp-arrow { transform: rotate(90deg); }
 .ncp-caption { color: #84a9ae; font-size: 10px; line-height: 1.7; margin: 10px 10px 8px; }
-.ncp-counts, .ncp-legend { display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 0 10px 10px; font-size: 10px; }
-.ncp-counts > span, .ncp-legend > span, .ncp-state { display: inline-flex; align-items: center; gap: 4px; }
+.ncp-counts { display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 0 10px 10px; font-size: 10px; }
+.ncp-counts > span, .ncp-state { display: inline-flex; align-items: center; gap: 4px; }
 .ncp-counts b { font-weight: 600; color: #e1f4ef; }.online { --ncp-tone: #70dfcf; }.delayed { --ncp-tone: #f0c16c; }.offline { --ncp-tone: #ef8b85; }.unknown { --ncp-tone: #91a6af; }
-.ncp-counts i, .ncp-state i, .ncp-legend i, .ncp-dot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--ncp-tone, #91a6af); }
+.ncp-counts i, .ncp-state i, .ncp-dot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--ncp-tone, #91a6af); }
 .ncp-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 8px 10px; font-size: 10px; color: #89a8af; border-block: 1px solid #28494e; }
-.ncp-toolbar label { display: inline-flex; align-items: center; gap: 4px; color: #adccca; font-size: 10px; cursor: pointer; margin: 0; }
+.ncp-toolbar label { display: inline-flex; align-items: center; gap: 4px; color: #adccca; font-size: 10px; cursor: pointer; margin: 0 0 0 auto; }
 .ncp-toolbar input { width: 12px; height: 12px; padding: 0; margin: 0; accent-color: #70dfcf; }
 .ncp-entry + .ncp-entry { border-top: 1px solid #27484d; }
 .ncp-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 17px 11px; align-items: center; gap: 5px; width: 100%; min-height: 51px; padding: 10px 8px; border: 0; background: transparent; color: #b2cfd0; cursor: pointer; text-align: left; }
@@ -140,7 +147,8 @@ function targetState(state: string) {
 .ncp-detail { padding: 11px; border-top: 1px solid #31535a; background: #081c22; }.ncp-device-name { margin: 0 0 12px; font-size: 11px; overflow-wrap: anywhere; }.ncp-device-name span { display: block; margin-top: 5px; color: #8eafb5; font-size: 10px; }
 .ncp-detail dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 8px; margin: 0; }.ncp-detail dt { font-size: 10px; color: #84a5af; }.ncp-detail dd { margin: 4px 0 0; font-size: 12px; font-variant-numeric: tabular-nums; }.ncp-detail dd small { display: block; margin-top: 3px; color: #759aa5; font-size: 10px; }
 .ncp-endpoint, .ncp-reason { font-size: 10px; line-height: 1.8; overflow-wrap: anywhere; margin: 12px 0 0; color: #8bb2b9; }.ncp-endpoint span { display: block; color: #bfdbd7; }.ncp-reason { border-top: 1px solid #28494f; padding-top: 9px; }
-.ncp-legend { border-top: 1px solid #2b4c51; padding-block: 10px; color: #8faeb4; }.ncp-notice { margin: 8px 10px; font-size: 10px; color: #e1bc7a; line-height: 1.7; }.ncp-empty { padding: 12px; margin: 0; text-align: center; color: #8faeb4; font-size: 11px; line-height: 1.8; }
+.ncp-notice { margin: 8px 10px; font-size: 10px; color: #e1bc7a; line-height: 1.7; }
+.ncp-empty { padding: 12px; margin: 0; text-align: center; color: #8faeb4; font-size: 11px; line-height: 1.8; }
 .ncp-target-section { border-top: 1px solid #2b4c51; }.ncp-target-section h4 { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 12px 10px 0; font-size: 11px; font-weight: 500; }.ncp-target-section h4 span { color: #8eaeb3; font-size: 10px; font-weight: 400; }
 .ncp-targets { list-style: none; padding: 0; margin: 0; }.ncp-targets li { display: flex; align-items: center; gap: 8px; padding: 11px 10px; border-top: 1px solid #27484e; }.ncp-targets .ncp-name { flex: 1; }.ncp-targets svg, .ncp-target-state { color: #d8b97d; }.ncp-target-state { font-size: 10px; max-width: 45%; overflow-wrap: anywhere; }
 .ncp-head:focus-visible, .ncp-row:focus-visible { outline: 2px solid #70dfcf; outline-offset: -3px; }

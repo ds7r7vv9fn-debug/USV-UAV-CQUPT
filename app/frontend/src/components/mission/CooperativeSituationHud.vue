@@ -7,14 +7,14 @@ import {
   type VehicleHistory,
 } from '@/services/realtimeTrajectoryAdapter'
 
-const props=defineProps<{frame:AuthoritativeFrame|null;selectedDeviceCode?:string;algorithmStatusText?:string}>()
+const props=defineProps<{frame:AuthoritativeFrame|null;selectedDeviceCode?:string;algorithmStatusText?:string;emptyLabel?:string;updating?:boolean}>()
 const emit=defineEmits<{select:[code:string];placeThreat:[x:number,y:number]}>()
 const width=1200,height=620,plot={x:22,y:22,w:1156,h:576}
 const vehicleHistories=reactive<Record<string,VehicleHistory>>({})
 const targetHistories=reactive<Record<string,Array<{x:number;y:number}>>>({})
 const telemetry=reactive({distance:[] as number[],minimumSpacing:[] as number[],stability:[] as number[]})
 let frameScope=''
-const observationOnly=computed(()=>props.frame?.mode==='OBSERVATION_ONLY')
+const observationOnly=computed(()=>!props.frame || props.frame.mode==='OBSERVATION_ONLY')
 
 const visibleTargets=computed(()=>props.frame?.targets.filter(item=>item.visible!==false&&item.type!=='ESCORT_TARGET')||[])
 const objects=computed(()=>props.frame?[...props.frame.agents,...visibleTargets.value]:[])
@@ -85,8 +85,9 @@ const latest=(values:number[])=>values.length?values[values.length-1]:undefined
 const metric=(value:number|undefined,suffix:string,d=1)=>Number.isFinite(value)?`${format(value,d)}${suffix}`:'--'
 const selectedObject=computed(()=>objects.value.find(item=>item.code.toLowerCase()===props.selectedDeviceCode?.toLowerCase())??null)
 const situationJudgement=computed(()=>{
-  if(!props.frame)return'等待实时数据'
+  if(!props.frame)return props.emptyLabel || '暂无有效轨迹'
   if(observationOnly.value)return props.algorithmStatusText||'等待算法首帧'
+  if (!props.updating && props.algorithmStatusText) return props.algorithmStatusText
   if(props.frame.algorithmCode==='ESCORT_GUARD')return ['THREAT_RESPONSE','COMPLETED'].includes(props.frame.phase)?'护航响应已建立':'护航编队运行中'
   return enclosure.value?'包围态势已形成':'包围态势建立中'
 })
@@ -98,6 +99,12 @@ const metricCards=computed(()=>[
   {key:'stability',title:'编队稳定度',value:metric(latest(telemetry.stability),'%',0),tone:'neutral'},
 ])
 watch(()=>props.frame,()=>{
+  // Never carry measurements over when a target, vehicle or entire frame vanishes.
+  if (!activeTarget.value || !props.frame?.agents.length) {
+    telemetry.distance = []
+    telemetry.stability = []
+    telemetry.minimumSpacing = []
+  }
   if(!props.frame)return
   const nextScope=`${props.frame.missionId??'workspace'}:${props.frame.runId??'no-run'}`
   if(frameScope!==nextScope){frameScope=resetVehicleHistoriesForScope(frameScope,nextScope,vehicleHistories);Object.keys(targetHistories).forEach(k=>delete targetHistories[k]);telemetry.distance=[];telemetry.minimumSpacing=[];telemetry.stability=[]}
@@ -114,7 +121,14 @@ watch(()=>props.frame,()=>{
     const agents=props.frame.agents,distances=agents.map(item=>Math.hypot(item.x-activeTarget.value!.x,item.y-activeTarget.value!.y)),pairs:number[]=[]
     for(let i=0;i<agents.length;i++)for(let j=i+1;j<agents.length;j++)pairs.push(Math.hypot(agents[i]!.x-agents[j]!.x,agents[i]!.y-agents[j]!.y))
     const mean=distances.reduce((a,b)=>a+b,0)/distances.length,sd=Math.sqrt(distances.reduce((s,v)=>s+(v-mean)**2,0)/distances.length)
-    telemetry.distance.push(mean);telemetry.minimumSpacing.push(pairs.length?Math.min(...pairs):0);telemetry.stability.push(Math.max(0,100-sd/Math.max(mean,1)*150))
+    telemetry.distance.push(mean)
+    if (pairs.length) {
+      telemetry.minimumSpacing.push(Math.min(...pairs))
+      telemetry.stability.push(Math.max(0,100-sd/Math.max(mean,1)*150))
+    } else {
+      telemetry.minimumSpacing = []
+      telemetry.stability = []
+    }
     for(const values of Object.values(telemetry))if(values.length>72)values.splice(0,values.length-72)
   }
 },{immediate:true})
@@ -134,10 +148,11 @@ function placeThreat(event:MouseEvent){
       <div class="metric-grid">
         <article v-for="item in metricCards" :key="item.key" class="metric-card" :class="item.tone">
           <span>{{ item.title }}</span><strong>{{ item.value }}</strong>
-          <small v-if="item.key==='uav'">{{ uavs.length }}/3 数据有效</small>
-          <small v-else-if="item.key==='usv'">{{ usvs.length }}/3 数据有效</small>
+          <small v-if="!frame">暂无数据</small>
+          <small v-else-if="item.key==='uav'">{{ uavs.length }}/3 个轨迹点</small>
+          <small v-else-if="item.key==='usv'">{{ usvs.length }}/3 个轨迹点</small>
           <small v-else-if="item.key==='minimumSpacing'">二维水平距离</small>
-          <small v-else>实时计算</small>
+          <small v-else>按当前帧计算</small>
         </article>
       </div>
     </header>
@@ -178,14 +193,14 @@ function placeThreat(event:MouseEvent){
             <text :x="sx(item.x)+10" :y="sy(item.y)-10" :fill="color(item.type)">{{ label(item) }}</text>
           </g>
         </g>
-        <text v-if="!frame" :x="width/2" :y="height/2" text-anchor="middle" class="waiting">等待实时轨迹数据</text>
         </svg>
+        <div v-if="!frame" class="trajectory-empty" role="status">{{ emptyLabel || '暂无有效轨迹' }}</div>
       </div>
       <aside class="situation-side target-panel">
-        <div class="side-title"><span>态势摘要</span><b>{{ phaseLabel }}</b></div>
+        <div class="side-title"><span>态势摘要</span><b>{{ !frame ? '暂无数据' : observationOnly ? '仅观察' : phaseLabel }}</b></div>
         <div class="judgement"><i :class="{ready:enclosure}"/><span>{{ situationJudgement }}</span></div>
         <dl class="target-data">
-          <div><dt>实时帧</dt><dd>SEQ {{ frame?.sequence ?? 0 }}</dd></div>
+          <div><dt>帧序号</dt><dd>{{ frame ? 'SEQ ' + frame.sequence : '—' }}</dd></div>
           <div><dt>目标东向</dt><dd>{{ format(activeTarget?.x,1) }} m</dd></div>
           <div><dt>目标北向</dt><dd>{{ format(activeTarget?.y,1) }} m</dd></div>
         </dl>
@@ -204,7 +219,52 @@ function placeThreat(event:MouseEvent){
 </template>
 
 <style scoped>
-.situation-hud{display:grid;grid-template-rows:auto minmax(0,1fr) auto;width:100%;height:100%;min-height:560px;overflow:hidden;background:#020c12;color:#e9fbfa}.situation-summary{padding:10px 12px;border-bottom:1px solid #173d47;background:#041720}.phase{display:grid;grid-template-rows:auto 8px auto;align-content:center;min-width:0;padding:8px 18px 10px;border-top:1px solid #173d47;background:#041720}.phase-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px}.phase-title span{color:#76a4a9;font-size:9px;letter-spacing:.12em}.phase-title b{color:#56e1ce;font-size:11px}.arc{height:2px;background:#173842}.arc i{display:block;height:100%;background:#5fe6d6;box-shadow:0 0 8px #4ce5d6}.phase ol{display:flex;justify-content:space-between;margin:2px 0 0;padding:0;list-style:none}.phase li{display:grid;justify-items:center;gap:3px;color:#668c91;font-size:8px;white-space:nowrap}.phase li i{width:5px;height:5px;border:1px solid #4a747a;border-radius:50%;background:#06171e}.phase li.active{color:#b9e4e1}.phase li.active i{border-color:#51e4c8;background:#51e4c8}.phase li.current{color:#fff;font-weight:800}.metric-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}.metric-card{display:grid;grid-template-columns:1fr auto;align-content:center;gap:3px 8px;min-width:0;padding:8px 10px;border:1px solid #1f4c57;border-radius:6px;background:#061c25}.metric-card span{overflow:hidden;color:#7fa7ab;font-size:8px;white-space:nowrap;text-overflow:ellipsis}.metric-card strong{grid-row:1/3;grid-column:2;color:#efffff;font-size:14px}.metric-card small{color:#557d82;font-size:8px}.metric-card.uav{border-color:#705f24}.metric-card.uav strong{color:#ffc83d}.metric-card.usv{border-color:#70343b}.metric-card.usv strong{color:#ff747c}.metric-card.safe strong{color:#55e6aa}.map-stage{display:grid;grid-template-columns:210px minmax(0,1fr) 210px;gap:10px;min-height:0;padding:10px 12px}.map-shell{position:relative;min-width:0;min-height:0;overflow:hidden;border:1px solid #205966;background:#031821}.map{display:block;width:100%;height:100%}.situation-side{display:flex;min-height:0;flex-direction:column;gap:12px;padding:14px;border:1px solid #194650;background:linear-gradient(180deg,#061c25,#04151d)}.side-title{display:grid;gap:3px;padding-bottom:9px;border-bottom:1px solid #173e47}.side-title span{color:#58d6e2;font-size:9px;letter-spacing:.14em}.side-title b{color:#e9fbfa;font-size:12px}.unit-counts,.target-data{display:grid;gap:6px;margin:0}.unit-counts div,.target-data div{display:flex;align-items:center;justify-content:space-between;padding:8px;border:1px solid #163b44;background:#071f28}.unit-counts dt,.target-data dt{color:#6f989d;font-size:9px}.unit-counts dd,.target-data dd{margin:0;color:#e4faf7;font-size:11px;font-weight:800}.selected-unit{display:grid;gap:7px;margin-top:auto;padding:11px;border:1px solid #28555f;background:#08232d}.selected-unit span{color:#6f999e;font-size:9px}.selected-unit strong{color:#5ce3d6;font-size:14px}.selected-unit small{color:#9ababc;font-size:9px}.judgement{display:flex;align-items:center;gap:8px;padding:9px;border:1px solid #234d57;background:#08212a;color:#d8f1ef;font-size:10px}.judgement i{width:7px;height:7px;border-radius:50%;background:#ffd064;box-shadow:0 0 8px #ffd06488}.judgement i.ready{background:#55e6aa;box-shadow:0 0 8px #55e6aa88}.legend{display:grid;gap:8px;margin-top:auto;padding-top:10px;border-top:1px solid #173e47}.legend span{display:flex;align-items:center;gap:8px;color:#89adb0;font-size:9px}.legend i{width:8px;height:8px;border-radius:50%}.legend .uav{background:#ffc83d}.legend .usv{background:#ff646d}.legend .target{background:#3fc9f2}.water{fill:#031821;stroke:#23616e}.route{fill:none;stroke:#45d6e8;stroke-width:2;stroke-dasharray:8 6}.trail{fill:none;stroke-width:1.8}.trail.old{opacity:.18}.trail.recent{opacity:.84}.uav-form{fill:#ffc83d0b;stroke:#ffc83d;stroke-width:1.5;stroke-dasharray:7 5}.usv-form{fill:#ff646d09;stroke:#ff646d;stroke-width:1.5;stroke-dasharray:7 5}.marker{cursor:pointer}.marker text{font-size:10px;font-weight:800;paint-order:stroke;stroke:#020b11;stroke-width:3px}.marker.selected circle{stroke:#fff;stroke-width:2.5}.waiting{fill:#6f999f;font-size:15px}
+.situation-hud{display:grid;grid-template-rows:auto minmax(0,1fr) auto;width:100%;height:100%;min-height:560px;overflow:hidden;background:var(--ui-tile);color:var(--ui-ink)}
+.situation-summary{padding:10px 12px;border-bottom:1px solid var(--ui-line);background:var(--ui-panel)}
+.phase{display:grid;grid-template-rows:auto 8px auto;align-content:center;min-width:0;padding:8px 18px 10px;border-top:1px solid var(--ui-line);background:var(--ui-panel)}
+.phase-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px}
+.phase-title span{color:var(--ui-muted);font-size:11px;letter-spacing:.12em}
+.phase-title b{color:var(--ui-blue);font-size:11px}
+.arc{height:2px;background:var(--ui-line)}
+.arc i{display:block;height:100%;background:var(--ui-blue);box-shadow:none}
+.phase ol{display:flex;justify-content:space-between;margin:2px 0 0;padding:0;list-style:none}
+.phase li{display:grid;justify-items:center;gap:3px;color:var(--ui-muted);font-size:11px;white-space:nowrap}
+.phase li i{width:5px;height:5px;border:1px solid var(--ui-muted);border-radius:50%;background:var(--ui-panel)}
+.phase li.active{color:var(--ui-blue)}
+.phase li.active i{border-color:var(--ui-blue);background:var(--ui-blue)}
+.phase li.current{color:var(--ui-ink);font-weight:800}
+.metric-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+.metric-card{display:grid;grid-template-columns:1fr auto;align-content:center;gap:3px 8px;min-width:0;padding:8px 10px;border:1px solid var(--ui-line);border-radius:6px;background:var(--ui-tile)}
+.metric-card span{overflow:hidden;color:var(--ui-text);font-size:11px;white-space:nowrap;text-overflow:ellipsis}
+.metric-card strong{grid-row:1/3;grid-column:2;color:var(--ui-ink);font-size:14px}
+.metric-card small{color:var(--ui-muted);font-size:11px}
+.metric-card.uav{border-color:#f4cda2}
+.metric-card.uav strong{color:var(--ui-warn)}
+.metric-card.usv{border-color:#f4cbd0}
+.metric-card.usv strong{color:var(--ui-danger)}
+.metric-card.safe strong{color:var(--ui-ok)}
+.map-stage{display:grid;grid-template-columns:210px minmax(0,1fr) 210px;gap:10px;min-height:0;padding:10px 12px}
+.map-shell{border-radius:8px;position:relative;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--ui-line);background:#031821}
+.map{display:block;width:100%;height:100%}
+.trajectory-empty{position:absolute;inset:0;display:grid;place-items:center;color:#c4e2f5;font-size:14px;pointer-events:none}
+.situation-side{border-radius:8px;display:flex;min-height:0;flex-direction:column;gap:12px;padding:14px;border:1px solid var(--ui-line);background:var(--ui-panel)}
+.side-title{display:grid;gap:3px;padding-bottom:9px;border-bottom:1px solid var(--ui-line)}
+.side-title span{color:var(--ui-blue);font-size:11px;letter-spacing:.14em}
+.side-title b{color:var(--ui-ink);font-size:12px}
+.unit-counts,.target-data{display:grid;gap:6px;margin:0}
+.unit-counts div,.target-data div{border-radius:6px;display:flex;align-items:center;justify-content:space-between;padding:8px;border:1px solid var(--ui-line);background:var(--ui-tile)}
+.unit-counts dt,.target-data dt{color:var(--ui-muted);font-size:11px}
+.unit-counts dd,.target-data dd{margin:0;color:var(--ui-ink);font-size:11px;font-weight:800}
+.selected-unit{border-radius:6px;display:grid;gap:7px;margin-top:auto;padding:11px;border:1px solid #c4d3fa;background:var(--ui-selected)}
+.selected-unit span{color:var(--ui-muted);font-size:11px}
+.selected-unit strong{color:var(--ui-blue);font-size:14px}
+.selected-unit small{color:var(--ui-text);font-size:11px}
+.judgement{border-radius:6px;display:flex;align-items:center;gap:8px;padding:9px;border:1px solid var(--ui-line);background:var(--ui-tile);color:var(--ui-text);font-size:11px}
+.judgement i{width:7px;height:7px;border-radius:50%;background:#d98224;box-shadow:none}
+.judgement i.ready{background:var(--ui-ok);box-shadow:none}
+.legend{display:grid;gap:8px;margin-top:auto;padding-top:10px;border-top:1px solid var(--ui-line)}
+.legend span{display:flex;align-items:center;gap:8px;color:var(--ui-text);font-size:11px}
+.legend i{width:8px;height:8px;border-radius:50%}.legend .uav{background:#ffc83d}.legend .usv{background:#ff646d}.legend .target{background:#3fc9f2}.water{fill:#031821;stroke:#23616e}.route{fill:none;stroke:#45d6e8;stroke-width:2;stroke-dasharray:8 6}.trail{fill:none;stroke-width:1.8}.trail.old{opacity:.18}.trail.recent{opacity:.84}.uav-form{fill:#ffc83d0b;stroke:#ffc83d;stroke-width:1.5;stroke-dasharray:7 5}.usv-form{fill:#ff646d09;stroke:#ff646d;stroke-width:1.5;stroke-dasharray:7 5}.marker{cursor:pointer}.marker text{font-size:10px;font-weight:800;paint-order:stroke;stroke:#020b11;stroke-width:3px}.marker.selected circle{stroke:#fff;stroke-width:2.5}.waiting{fill:#6f999f;font-size:15px}
 @media(max-width:1280px){.metric-grid{grid-template-columns:repeat(5,minmax(100px,1fr))}.map-stage{grid-template-columns:170px minmax(0,1fr) 170px}.situation-side{padding:10px}.situation-hud{min-height:620px}}
 @media(max-width:980px){.map-stage{grid-template-columns:1fr}.situation-side{display:none}}
 @media(max-width:900px){.metric-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.situation-hud{min-height:680px}}

@@ -1,34 +1,46 @@
 :root {
+  --ui-bg: #e5e9f0;
+  --ui-panel: #fcfcfd;
+  --ui-tile: #f2f5fa;
+  --ui-line: #d4dbe6;
+  --ui-ink: #162038;
+  --ui-text: #34445a;
+  --ui-muted: #56657b;
+  --ui-blue: #224ed6;
+  --ui-selected: #e4ecff;
+  --ui-ok: #067555;
+  --ui-warn: #994709;
+  --ui-danger: #b42131;
+  --ui-shadow: 0 4px 16px #1326440d;
+  --ui-nav: #fff;
+  --ui-nav-text: #40526e;
+  --ui-sea: #326a89;
+  color-scheme: light;
   font-family:
     Inter, "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", sans-serif;
-  color: #172126;
-  background: #eef2f3;
+  color: var(--ui-ink);
+  background: var(--ui-bg);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
 
+
 /* Mission termination confirmation is teleported to body by Element Plus. */
 .el-overlay.is-message-box {
-  background:
-    radial-gradient(circle at 50% 42%, rgba(20, 93, 104, 0.16), transparent 38%),
-    rgba(0, 9, 13, 0.78);
+  background: rgba(22, 32, 56, .4);
   backdrop-filter: blur(4px);
 }
 
 .mission-confirm-message-box.el-message-box {
   --el-messagebox-width: 460px;
-  --el-messagebox-title-color: #f3fbff;
-  --el-messagebox-content-color: #a9c3ca;
+  --el-messagebox-title-color: var(--ui-ink);
+  --el-messagebox-content-color: var(--ui-text);
   --el-messagebox-font-line-height: 1.7;
-  border: 1px solid rgba(255, 91, 91, 0.52);
+  border: 1px solid var(--ui-line);
   border-radius: 14px;
-  background:
-    linear-gradient(145deg, rgba(10, 31, 38, 0.98), rgba(4, 18, 24, 0.99));
-  box-shadow:
-    0 24px 70px rgba(0, 0, 0, 0.58),
-    0 0 32px rgba(255, 78, 78, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  background: var(--ui-panel);
+  box-shadow: 0 24px 70px #10234330;
   padding: 22px 24px 20px;
 }
 
@@ -38,7 +50,7 @@
 }
 
 .mission-confirm-message-box .el-message-box__title {
-  color: #f5fbfd;
+  color: var(--ui-ink);
   font-size: 20px;
   font-weight: 800;
   letter-spacing: 0.06em;
@@ -74,7 +86,7 @@
 }
 
 .mission-confirm-message-box .el-message-box__message {
-  color: #b9cfd5;
+  color: var(--ui-text);
   font-size: 14px;
   text-align: left;
 }
@@ -91,27 +103,27 @@
   margin: 0;
   border-color: rgba(111, 160, 171, 0.4);
   border-radius: 8px;
-  background: rgba(8, 29, 36, 0.9);
-  color: #b8d1d7;
+  background: var(--ui-tile);
+  color: var(--ui-text);
   font-weight: 700;
 }
 
 .mission-confirm-message-box .el-message-box__btns .el-button:hover {
-  border-color: rgba(81, 209, 225, 0.62);
-  background: rgba(19, 66, 76, 0.88);
-  color: #effcff;
+  border-color: var(--ui-blue);
+  background: var(--ui-selected);
+  color: var(--ui-blue);
 }
 
 .mission-confirm-message-box .el-message-box__btns .el-button--primary {
   border-color: #ff6262;
-  background: linear-gradient(135deg, #d94d50, #a72f38);
+  background: var(--ui-danger);
   color: #fff;
   box-shadow: 0 8px 20px rgba(207, 58, 64, 0.24);
 }
 
 .mission-confirm-message-box .el-message-box__btns .el-button--primary:hover {
   border-color: #ff8585;
-  background: linear-gradient(135deg, #ed5b5f, #bb3741);
+  background: #9a1424;
 }
 
 @media (max-width: 560px) {
@@ -3378,13 +3390,11 @@ h2 {
 .console-panel {
   min-width: 0;
   padding: 16px;
-  color: #e9fffb;
-  background:
-    linear-gradient(180deg, rgba(17, 43, 47, 0.88), rgba(8, 24, 27, 0.92)),
-    rgba(8, 24, 27, 0.92);
-  border: 1px solid rgba(108, 228, 213, 0.22);
+  color: var(--ui-ink);
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-line);
   border-radius: 8px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.22);
+  box-shadow: var(--ui-shadow);
 }
 
 .panel-heading {
@@ -3401,13 +3411,13 @@ h2 {
 }
 
 .panel-heading h2 {
-  color: #f4fffd;
+  color: var(--ui-ink);
   font-size: 18px;
 }
 
 .panel-heading p {
   margin-top: 5px;
-  color: #8db7b2;
+  color: var(--ui-muted);
   font-size: 13px;
 }
 
@@ -3421,19 +3431,19 @@ h2 {
 .console-stat-card {
   min-height: 96px;
   padding: 14px;
-  color: #e9fffb;
-  background: rgba(232, 255, 251, 0.045);
-  border: 1px solid rgba(108, 228, 213, 0.18);
-  border-top: 3px solid #6ce4d5;
+  color: var(--ui-ink);
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-line);
+  border-top: 3px solid var(--ui-blue);
   border-radius: 7px;
 }
 
 .console-stat-card.warning {
-  border-top-color: #ffcd6a;
+  border-top-color: #d98224;
 }
 
 .console-stat-card.danger {
-  border-top-color: #ff6f86;
+  border-top-color: var(--ui-danger);
 }
 
 .console-stat-card span,
@@ -3447,13 +3457,13 @@ h2 {
 
 .console-stat-card span,
 .console-stat-card small {
-  color: #8db7b2;
+  color: var(--ui-muted);
   font-size: 12px;
 }
 
 .console-stat-card strong {
   margin-top: 8px;
-  color: #f4fffd;
+  color: var(--ui-ink);
   font-size: 28px;
   line-height: 1.05;
 }
@@ -3475,81 +3485,51 @@ h2 {
   margin-top: 14px;
 }
 
-/* Outrank lazy-loaded Element Plus defaults regardless of route load order. */
+/* Keep Element Plus popovers and dialogs consistent when teleported to body. */
+body {
+  --el-color-primary: var(--ui-blue);
+  --el-color-primary-light-3: #4164d9;
+  --el-color-primary-light-5: #7797ec;
+  --el-color-primary-light-7: #b4c8fb;
+  --el-color-primary-light-8: #cfddfc;
+  --el-color-primary-light-9: var(--ui-selected);
+  --el-color-primary-dark-2: #193fb6;
+  --el-color-danger: var(--ui-danger);
+  --el-text-color-primary: var(--ui-ink);
+  --el-text-color-regular: var(--ui-text);
+  --el-text-color-secondary: var(--ui-muted);
+  --el-text-color-placeholder: #6d7990;
+  --el-bg-color: var(--ui-panel);
+  --el-bg-color-page: var(--ui-bg);
+  --el-fill-color-light: var(--ui-tile);
+  --el-border-color: var(--ui-line);
+  --el-border-color-lighter: #e2e7f0;
+}
+
 .el-table.console-table {
-  --el-table-header-bg-color: rgba(232, 255, 251, 0.06);
-  --el-table-bg-color: transparent;
-  --el-table-tr-bg-color: transparent;
-  --el-table-border-color: rgba(108, 228, 213, 0.12);
-  --el-table-text-color: #dff8f4;
-  --el-table-header-text-color: #8bded4;
-  --el-table-row-hover-bg-color: #173438;
-  --el-table-current-row-bg-color: #173438;
-  border: 1px solid rgba(108, 228, 213, 0.14);
+  --el-table-header-bg-color: var(--ui-tile);
+  --el-table-bg-color: var(--ui-panel);
+  --el-table-tr-bg-color: var(--ui-panel);
+  --el-table-border-color: #e2e7f0;
+  --el-table-text-color: var(--ui-text);
+  --el-table-header-text-color: var(--ui-muted);
+  --el-table-row-hover-bg-color: #edf3ff;
+  --el-table-current-row-bg-color: var(--ui-selected);
+  border: 1px solid var(--ui-line);
   border-radius: 7px;
   overflow: hidden;
 }
 
-/* Device registry controls and teleported dialogs share the console palette. */
-.device-management-theme,
-.el-dialog.device-dialog,
-.el-dialog.device-delete-dialog,
-.el-popper.device-management-popper {
-  color-scheme: dark;
-  --el-color-primary: #65ded1;
-  --el-color-primary-light-3: #8be7dd;
-  --el-color-primary-light-5: #3c7e79;
-  --el-color-primary-light-7: #26534f;
-  --el-color-primary-light-8: #1b403d;
-  --el-color-primary-light-9: #153431;
-  --el-color-primary-dark-2: #48bfb3;
-  --el-text-color-primary: #e9fffb;
-  --el-text-color-regular: #dff8f4;
-  --el-text-color-secondary: #8db7b2;
-  --el-text-color-placeholder: #6f9691;
-  --el-text-color-disabled: #55716e;
-  --el-bg-color: #0b1e21;
-  --el-bg-color-page: #08191c;
-  --el-bg-color-overlay: #102a2e;
-  --el-fill-color-blank: #0b1e21;
-  --el-fill-color: #173438;
-  --el-fill-color-light: #143035;
-  --el-fill-color-lighter: #10282c;
-  --el-fill-color-extra-light: #0e2428;
-  --el-fill-color-dark: #204247;
-  --el-fill-color-darker: #295156;
-  --el-border-color: #2b5558;
-  --el-border-color-light: #24494c;
-  --el-border-color-lighter: #1d3c40;
-  --el-border-color-extra-light: #173236;
-  --el-disabled-bg-color: #102327;
-  --el-disabled-text-color: #55716e;
-  --el-disabled-border-color: #1d3c40;
-  --el-mask-color: rgba(8, 25, 28, 0.8);
-}
-
-.device-management-theme .el-pagination.is-background .el-pager li.is-active,
-.device-management-theme .el-button--primary:not(.is-link):not(.is-text),
-.device-dialog .el-button--primary:not(.is-link):not(.is-text) {
-  --el-button-text-color: #06201b;
-  --el-button-hover-text-color: #06201b;
-  --el-button-active-text-color: #06201b;
-  color: #06201b;
-}
-
 .el-dialog.device-dialog,
 .el-dialog.device-delete-dialog {
-  --el-dialog-bg-color: #0b1e21;
-  border: 1px solid #2b5558;
+  --el-dialog-bg-color: var(--ui-panel);
+  max-width: calc(100vw - 32px);
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
 }
 
 .console-table .el-table__inner-wrapper::before {
   display: none;
-}
-
-/* 表格悬停 — 蓝灰色半透明反馈 */
-.console-table .el-table__body tr:hover > td {
-  background-color: rgba(160, 180, 200, 0.08) !important;
 }
 
 /* 指令队列操作栏 — 弹性容器 */
@@ -3578,12 +3558,12 @@ h2 {
 }
 
 .asset-name-cell strong {
-  color: #f4fffd;
+  color: var(--ui-ink);
 }
 
 .asset-name-cell small {
   margin-top: 2px;
-  color: #8db7b2;
+  color: var(--ui-muted);
 }
 
 .asset-mini-mark {
@@ -3592,26 +3572,28 @@ h2 {
   width: 42px;
   height: 34px;
   place-items: center;
-  color: #061113;
-  background: #6ce4d5;
+  color: var(--ui-sea);
+  background: #e1eef6;
   border-radius: 5px;
   font-size: 12px;
   font-weight: 900;
 }
 
 .asset-mini-mark.uav {
-  background: #8bc8ff;
+  color: var(--ui-blue);
+  background: var(--ui-selected);
 }
 
 .asset-mini-mark.ros-node,
 .asset-mini-mark.ros {
-  background: #ffcd6a;
+  color: var(--ui-warn);
+  background: #fff2e3;
 }
 
 .asset-mini-mark.unity-node,
 .asset-mini-mark.mission {
-  color: #f4fffd;
-  background: #8066c5;
+  color: #5948a0;
+  background: #efebfb;
 }
 
 .asset-highlight-grid {
@@ -3626,24 +3608,22 @@ h2 {
   position: relative;
   min-height: 142px;
   padding: 18px;
-  color: #e9fffb;
-  background:
-    linear-gradient(135deg, rgba(16, 54, 58, 0.9), rgba(8, 24, 27, 0.94)),
-    rgba(8, 24, 27, 0.94);
-  border: 1px solid rgba(108, 228, 213, 0.22);
+  color: var(--ui-ink);
+  background: var(--ui-panel);
+  border: 1px solid var(--ui-line);
   border-radius: 8px;
 }
 
 .asset-highlight-card > span,
 .asset-highlight-card small {
   display: block;
-  color: #8db7b2;
+  color: var(--ui-muted);
 }
 
 .asset-highlight-card strong {
   display: block;
   margin-top: 8px;
-  color: #f4fffd;
+  color: var(--ui-ink);
   font-size: 24px;
 }
 
@@ -3661,44 +3641,36 @@ h2 {
 .asset-highlight-status.el-tag,
 .device-table-status.el-tag {
   min-width: 58px;
-  height: 28px;
-  padding: 0 12px;
+  height: 26px;
+  padding: 0 10px;
   justify-content: center;
-  border-radius: 999px;
-  color: #06201b;
-  font-size: 13px;
-  font-weight: 900;
-  letter-spacing: 0;
-  line-height: 28px;
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.24);
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
 }
 
-.asset-highlight-status.el-tag.el-tag--success,
-.device-table-status.el-tag.el-tag--success {
-  color: #05231e;
-  background: #6ee7d6;
-  border-color: #6ee7d6;
+:is(.asset-highlight-status, .device-table-status).el-tag--success {
+  color: var(--ui-ok);
+  background: #e4f6ef;
+  border-color: #b9e4d3;
 }
 
-.asset-highlight-status.el-tag.el-tag--danger,
-.device-table-status.el-tag.el-tag--danger {
-  color: #fff6f6;
-  background: #ff6474;
-  border-color: #ff6474;
+:is(.asset-highlight-status, .device-table-status).el-tag--danger {
+  color: var(--ui-danger);
+  background: #fff0f1;
+  border-color: #f4cbd0;
 }
 
-.asset-highlight-status.el-tag.el-tag--warning,
-.device-table-status.el-tag.el-tag--warning {
-  color: #241802;
-  background: #ffcd6a;
-  border-color: #ffcd6a;
+:is(.asset-highlight-status, .device-table-status).el-tag--warning {
+  color: var(--ui-warn);
+  background: #fff2e3;
+  border-color: #f4cda2;
 }
 
-.asset-highlight-status.el-tag.el-tag--info,
-.device-table-status.el-tag.el-tag--info {
-  color: #f3fffd;
-  background: #58716e;
-  border-color: #58716e;
+:is(.asset-highlight-status, .device-table-status).el-tag--info {
+  color: var(--ui-muted);
+  background: var(--ui-tile);
+  border-color: var(--ui-line);
 }
 
 .mission-command-layout {

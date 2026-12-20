@@ -1,3 +1,5 @@
+import { localEdition } from '@/portable/edition'
+import { cameraDisplay, freshFrame, type DisplayFrame } from '@/components/vision/frameStatus'
 import { defineStore } from 'pinia'
 
 import {
@@ -7,18 +9,13 @@ import {
 } from '@/api/visualSensor'
 import type {
   UnityVisualSensorFrame,
-  UnityVisualSensorMeta,
   UnityVisualSensorStreamStats,
-  VisualSensor,
   VisualSensorOverview,
   VisualSensorRuntimeContext,
   VisualSensorRuntimeScope,
   VisualSensorViewType,
 } from '@/types/visualSensor'
 
-const UNITY_FRAME_FRESH_MS = 15_000
-const UNITY_STREAM_FRESH_MS = 4_000
-const BACKEND_FRAME_FRESH_MS = 4_000
 const FRAME_STREAM_RECONNECT_MS = 2_000
 
 const SENSOR_CATALOG: Array<{
@@ -40,8 +37,7 @@ interface VisualSensorChannelState {
   generation: number
   overview: VisualSensorOverview | null
   frameUrls: Record<string, string>
-  frameReceivedAtMs: Record<string, number>
-  unityFrames: Record<string, UnityVisualSensorMeta>
+  frameMeta: Record<string, DisplayFrame>
   streamStats: UnityVisualSensorStreamStats | null
   unityBridgeReady: boolean
   framesRefreshing: boolean
@@ -95,8 +91,7 @@ function createChannel(runtimeScope: VisualSensorRuntimeScope): VisualSensorChan
     generation: 0,
     overview: null,
     frameUrls: {},
-    frameReceivedAtMs: {},
-    unityFrames: {},
+    frameMeta: {},
     streamStats: null,
     unityBridgeReady: false,
     framesRefreshing: false,
@@ -119,8 +114,7 @@ function releaseChannelFrames(channel: VisualSensorChannelState) {
   channel.framesRefreshing = false
   Object.values(channel.frameUrls).forEach((url) => URL.revokeObjectURL(url))
   channel.frameUrls = {}
-  channel.frameReceivedAtMs = {}
-  channel.unityFrames = {}
+  channel.frameMeta = {}
   channel.streamStats = null
 }
 
@@ -160,75 +154,18 @@ function payloadMatchesContext(
   return true
 }
 
-function buildDisplayOverview(channel: VisualSensorChannelState): VisualSensorOverview {
-  const base = channel.overview ?? fallbackOverview(channel.unityFocusedCameraId)
+function buildDisplayOverview(channel: VisualSensorChannelState, now = Date.now()) {
   const fallback = fallbackOverview(channel.unityFocusedCameraId)
-  const backendSensors = new Map(base.sensors.map((sensor) => [sensor.cameraId, sensor]))
-  const now = Date.now()
-  const directStream = channel.streamStats
-  const directStreamFresh = !!directStream
-    && channel.unityBridgeReady
-    && directStream.active
-    && directStream.gpuDirect
-    && now - directStream.receivedAtMs <= UNITY_STREAM_FRESH_MS
-  const sensors = fallback.sensors.map((fallbackSensor): VisualSensor => {
-    const sensor = {
-      ...fallbackSensor,
-      ...backendSensors.get(fallbackSensor.cameraId),
-    }
-    // Live Gateway metadata takes precedence over the Unity rendering statistics.
-    if (sensor.status === 'ONLINE' && base.gatewayConnected
-      && now - (channel.frameReceivedAtMs[sensor.cameraId] ?? 0) <= BACKEND_FRAME_FRESH_MS) {
-      return { ...sensor, focused: sensor.cameraId === channel.unityFocusedCameraId }
-    }
-    if (
-      directStreamFresh
-      && (directStream.displayMode === 'grid' || sensor.cameraId === directStream.focusedCameraId)
-    ) {
-      return {
-        ...sensor,
-        status: 'ONLINE',
-        source: 'Unity WebGL GPU Direct',
-        width: directStream.streamWidth,
-        height: directStream.streamHeight,
-        fps: directStream.measuredFps || directStream.targetFps,
-        latencyMs: Math.max(0, Math.round(directStream.renderMs)),
-        timestampMs: directStream.timestampMs,
-        focused: sensor.cameraId === channel.unityFocusedCameraId,
-      }
-    }
-    const unity = channel.unityFrames[sensor.cameraId]
-    const fresh = !!unity && now - unity.receivedAtMs <= UNITY_FRAME_FRESH_MS
-    if (!fresh) {
-      return {
-        ...sensor,
-        focused: sensor.cameraId === channel.unityFocusedCameraId,
-      }
-    }
-    return {
-      ...sensor,
-      status: 'ONLINE',
-      source: unity.source,
-      width: unity.width,
-      height: unity.height,
-      fps: unity.fps,
-      latencyMs: Math.max(0, now - unity.timestampMs),
-      timestampMs: unity.timestampMs,
-      focused: sensor.cameraId === channel.unityFocusedCameraId,
-    }
+  const base = channel.overview ?? fallback
+  const backendSensors = new Map(base.sensors.map(sensor => [sensor.cameraId, sensor]))
+  const sensors = fallback.sensors.map(sensor => {
+    const selected = { ...sensor, ...backendSensors.get(sensor.cameraId),
+      focused: sensor.cameraId === channel.unityFocusedCameraId }
+    return cameraDisplay(selected, channel.frameUrls[sensor.cameraId] ? channel.frameMeta[sensor.cameraId] : undefined, now, localEdition)
   })
-  const unityOnline = sensors.filter((sensor) => sensor.status === 'ONLINE').length
   return {
     ...base,
-    gatewayConnected: channel.unityBridgeReady || base.gatewayConnected,
-    gatewayDetail: directStreamFresh
-      ? `Unity GPU 六路直出 · ${directStream.activeQuality.toUpperCase()}`
-      : channel.unityBridgeReady
-        ? 'Unity WebGL 六路视觉桥在线'
-        : base.gatewayConnected
-          ? base.gatewayDetail
-          : 'Unity WebGL 设备相机初始化中',
-    onlineCount: Math.max(base.onlineCount, unityOnline),
+    onlineCount: sensors.filter(sensor => sensor.status === 'ONLINE' && !sensor.simulated).length,
     totalCount: SENSOR_CATALOG.length,
     focusedCameraId: channel.unityFocusedCameraId,
     sensors,
@@ -250,8 +187,8 @@ export const useVisualSensorStore = defineStore('visual-sensor', {
     displayOverview: (state) => buildDisplayOverview(state.channels.SYSTEM_OVERVIEW),
     streamStats: (state) => state.channels.SYSTEM_OVERVIEW.streamStats,
     unityBridgeReady: (state) => state.channels.SYSTEM_OVERVIEW.unityBridgeReady,
-    displayOverviewFor: (state) => (scope: VisualSensorRuntimeScope) =>
-      buildDisplayOverview(state.channels[scope]),
+    displayOverviewFor: (state) => (scope: VisualSensorRuntimeScope, now = Date.now()) =>
+      buildDisplayOverview(state.channels[scope], now),
     streamStatsFor: (state) => (scope: VisualSensorRuntimeScope) =>
       state.channels[scope].streamStats,
     unityBridgeReadyFor: (state) => (scope: VisualSensorRuntimeScope) =>
@@ -269,7 +206,7 @@ export const useVisualSensorStore = defineStore('visual-sensor', {
       channel.context = { ...context }
     },
     async refreshOverview() {
-      if (this.loading) return
+      if (localEdition || this.loading) return
       const channel = this.channels.SYSTEM_OVERVIEW
       const generation = channel.generation
       this.loading = true
@@ -292,7 +229,7 @@ export const useVisualSensorStore = defineStore('visual-sensor', {
     async selectFor(scope: VisualSensorRuntimeScope, cameraId: string) {
       const channel = this.channels[scope]
       channel.unityFocusedCameraId = cameraId
-      if (scope !== 'SYSTEM_OVERVIEW') return
+      if (localEdition || scope !== 'SYSTEM_OVERVIEW') return
       const generation = channel.generation
       try {
         const overview = await focusVisualSensor(cameraId)
@@ -314,6 +251,7 @@ export const useVisualSensorStore = defineStore('visual-sensor', {
       if (ready) this.error = ''
     },
     connectFrameStream() {
+      if (localEdition) return
       if (typeof window === 'undefined') return
       if (
         frameStreamSocket
@@ -372,28 +310,29 @@ export const useVisualSensorStore = defineStore('visual-sensor', {
       }
     },
     ingestBackendFrame(payload: Record<string, unknown>) {
+      if (localEdition) return
       const channel = this.channels.SYSTEM_OVERVIEW
       const frame = payload as unknown as UnityVisualSensorFrame
       if (!SENSOR_CATALOG.some((sensor) => sensor.cameraId === frame.cameraId)) return
       if (!frame.jpegBase64) return
       try {
         const now = Date.now()
-        const previous = channel.unityFrames[frame.cameraId]
-        const interval = previous ? now - previous.receivedAtMs : 0
+        const previous = channel.frameMeta[frame.cameraId]
+        const interval = previous?.origin === 'stream' ? now - previous.receivedAtMs : 0
         const instantFps = interval > 0 ? 1_000 / interval : 0
-        const fps = previous?.fps
+        const fps = previous?.fps && interval > 0 && interval <= 4000
           ? previous.fps * 0.72 + instantFps * 0.28
           : instantFps
         const nextUrl = URL.createObjectURL(decodeJpeg(frame.jpegBase64))
         const previousUrl = channel.frameUrls[frame.cameraId]
         channel.frameUrls[frame.cameraId] = nextUrl
-        channel.frameReceivedAtMs[frame.cameraId] = now
         if (previousUrl) URL.revokeObjectURL(previousUrl)
-        channel.unityFrames[frame.cameraId] = {
+        channel.frameMeta[frame.cameraId] = {
+          origin: 'stream',
           width: Number(frame.width) || 0,
           height: Number(frame.height) || 0,
           fps,
-          timestampMs: Number(frame.timestampMs) || now,
+          timestampMs: Number(frame.timestampMs) || 0,
           receivedAtMs: now,
           sequence: Number(frame.sequence) || 0,
           source: frame.source || 'ROS Gateway v1 media.camera_jpeg',
@@ -419,21 +358,22 @@ export const useVisualSensorStore = defineStore('visual-sensor', {
       if (scope === 'SYSTEM_OVERVIEW' && this.hasFreshBackendFrame(frame.cameraId, scope)) return
       try {
         const now = Date.now()
-        const previous = channel.unityFrames[frame.cameraId]
-        const interval = previous ? now - previous.receivedAtMs : 0
+        const previous = channel.frameMeta[frame.cameraId]
+        const interval = previous?.origin === 'unity' ? now - previous.receivedAtMs : 0
         const instantFps = interval > 0 ? 1_000 / interval : 0
-        const fps = previous?.fps
+        const fps = previous?.fps && interval > 0 && interval <= 15000
           ? previous.fps * 0.72 + instantFps * 0.28
           : instantFps
         const nextUrl = URL.createObjectURL(decodeJpeg(frame.jpegBase64))
         const previousUrl = channel.frameUrls[frame.cameraId]
         channel.frameUrls[frame.cameraId] = nextUrl
         if (previousUrl) URL.revokeObjectURL(previousUrl)
-        channel.unityFrames[frame.cameraId] = {
+        channel.frameMeta[frame.cameraId] = {
+          origin: 'unity',
           width: frame.width,
           height: frame.height,
           fps,
-          timestampMs: frame.timestampMs || now,
+          timestampMs: Number(frame.timestampMs) || 0,
           receivedAtMs: now,
           sequence: frame.sequence,
           source: frame.source || 'Unity WebGL',
@@ -463,12 +403,12 @@ export const useVisualSensorStore = defineStore('visual-sensor', {
       this.error = ''
     },
     hasFreshUnityFrame(cameraId: string, scope: VisualSensorRuntimeScope = 'SYSTEM_OVERVIEW') {
-      const frame = this.channels[scope].unityFrames[cameraId]
-      return !!frame && Date.now() - frame.receivedAtMs <= UNITY_FRAME_FRESH_MS
+      const frame = this.channels[scope].frameMeta[cameraId]
+      return frame?.origin === 'unity' && freshFrame(frame, Date.now())
     },
     hasFreshBackendFrame(cameraId: string, scope: VisualSensorRuntimeScope = 'SYSTEM_OVERVIEW') {
-      const receivedAtMs = this.channels[scope].frameReceivedAtMs[cameraId] ?? 0
-      return receivedAtMs > 0 && Date.now() - receivedAtMs <= BACKEND_FRAME_FRESH_MS
+      const frame = this.channels[scope].frameMeta[cameraId]
+      return !!frame && frame.origin !== 'unity' && freshFrame(frame, Date.now())
     },
     async refreshFrames(
       focusedOnly = false,
@@ -476,7 +416,7 @@ export const useVisualSensorStore = defineStore('visual-sensor', {
     ) {
       // Mission-center vision is always read from its own live Unity canvas.
       // The global backend JPEG endpoint is not run-scoped and must not be used.
-      if (scope !== 'SYSTEM_OVERVIEW') return
+      if (localEdition || scope !== 'SYSTEM_OVERVIEW') return
       const channel = this.channels[scope]
       if (channel.framesRefreshing) return
       channel.framesRefreshing = true
@@ -492,12 +432,22 @@ export const useVisualSensorStore = defineStore('visual-sensor', {
             || this.hasFreshBackendFrame(sensor.cameraId, scope)
           ) return
           try {
+            // The HTTP endpoint also returns the last JPEG for an offline camera.
+            // Keep its original timestamp; a repeated download is not a new frame.
+            const previousUrl = channel.frameUrls[sensor.cameraId]
+            const metadata = channel.overview?.sensors.find(item => item.cameraId === sensor.cameraId)
             const blob = await fetchVisualSensorFrame(sensor.cameraId)
             if (!blob || generation !== channel.generation) return
+            if (channel.frameUrls[sensor.cameraId] !== previousUrl) return
+            if (previousUrl && metadata?.status !== 'ONLINE') return
             const nextUrl = URL.createObjectURL(blob)
-            const previousUrl = channel.frameUrls[sensor.cameraId]
             channel.frameUrls[sensor.cameraId] = nextUrl
-            channel.frameReceivedAtMs[sensor.cameraId] = Date.now()
+            channel.frameMeta[sensor.cameraId] = {
+              origin: 'snapshot', receivedAtMs: Date.now(), sequence: 0,
+              timestampMs: metadata?.status === 'ONLINE' ? metadata.timestampMs : 0,
+              source: metadata?.source || '平台快照',
+              width: metadata?.width || 0, height: metadata?.height || 0, fps: metadata?.fps || 0,
+            }
             if (previousUrl) URL.revokeObjectURL(previousUrl)
           } catch {
             // Keep the last valid Unity or ROS frame during a short interruption.

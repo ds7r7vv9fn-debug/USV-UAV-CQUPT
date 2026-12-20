@@ -14,6 +14,7 @@ import {
   RefreshCw,
 } from '@lucide/vue'
 
+import ContextHelp from '@/components/common/ContextHelp.vue'
 import ConsoleLayout from '@/components/layout/ConsoleLayout.vue'
 import ConsoleNavigationRail from '@/components/layout/ConsoleNavigationRail.vue'
 import type { WorkspaceHeaderState } from '@/components/layout/workspaceHeader'
@@ -358,26 +359,37 @@ function handleWorkbenchTransitionCancel(event: TransitionEvent) {
   if (event.propertyName !== 'grid-template-columns') return
   finishPanelTransition()
 }
-const singleDeviceRuntimeNotice = computed(() => {
-  if (!isSingleDeviceAlgorithm.value) return ''
-  if (departurePhase.value === 'PARKED') return '无人机在原停机坪待命，无人艇在岸边泊位待命；开始任务后起飞、离泊并前往任务区域。'
+// Keep live counts, manual overrides and blockers on the strip. Only the
+// explanation of a phase belongs in its help panel.
+type RuntimeNotice = { summary: string; help?: { title: string; text: string } }
+const singleDeviceRuntimeNotice = computed<RuntimeNotice | null>(() => {
+  if (!isSingleDeviceAlgorithm.value) return null
+  if (departurePhase.value === 'PARKED') return {
+    summary: '',
+    help: { title: '出发说明', text: '开始任务后，无人机从停机坪起飞，无人艇从岸边泊位离港，一同前往任务区域。' },
+  }
   if (departurePhase.value === 'DEPLOYING') {
     const remaining = Number(missionMetrics.value.deployingDeviceCount ?? 0)
     const total = Number(missionMetrics.value.deploymentTotalCount ?? 0)
     const ready = Number(missionMetrics.value.deploymentReadyCount ?? 0)
     const withdrawn = Number(missionMetrics.value.deploymentWithdrawnCount ?? 0)
     const deferred = Number(missionMetrics.value.deploymentDeferredCount ?? 0)
-    const summary = total > 0
-      ? `已就位 ${ready}/${total} 台${withdrawn > 0 ? `，${withdrawn} 台已返航退出集结` : ''}${deferred > 0 ? `，${deferred} 台由人工接管` : ''}；`
-      : ''
     const safeRelease = String(missionMetrics.value.deploymentMode ?? '') === 'SAFE_RELEASE'
-    return summary + (remaining > 0
-      ? safeRelease
-        ? `${remaining} 台设备正在完成安全起飞或离泊；抵达近岸释放点后立即开始任务。`
-        : `${remaining} 台设备正在起飞、离泊或前往集结点；集结完成后推进任务。`
-      : safeRelease
-        ? '设备正在完成安全离岸，随后立即进入任务阶段。'
-        : '设备正在完成出发集结，随后进入任务阶段。')
+    const progress = safeRelease ? '安全离岸中' : '集结中'
+    return {
+      summary: [
+        total > 0 && `已就位 ${ready}/${total}`,
+        remaining > 0 ? `${remaining} 台${progress}` : progress,
+        withdrawn > 0 && `${withdrawn} 台返航退出`,
+        deferred > 0 && `${deferred} 台人工接管`,
+      ].filter(Boolean).join(' · '),
+      help: {
+        title: safeRelease ? '安全离岸说明' : '集结说明',
+        text: safeRelease
+          ? '无人机起飞、无人艇离泊后，抵达近岸释放点即开始任务。'
+          : '无人机起飞、无人艇离泊后前往集结点。集结完成后进入任务阶段。',
+      },
+    }
   }
   const deferredCodes = Array.isArray(missionMetrics.value.deploymentDeferredDeviceCodes)
     ? missionMetrics.value.deploymentDeferredDeviceCodes.map(String).filter(Boolean)
@@ -385,11 +397,17 @@ const singleDeviceRuntimeNotice = computed(() => {
   const deferred = Number(missionMetrics.value.deploymentDeferredCount ?? deferredCodes.length)
   if (deferred > 0) {
     const subject = deferredCodes.length ? deferredCodes.join('、') : `${deferred} 台设备`
-    return `${subject} 已由人工接管并保持当前位置；其余设备继续执行任务，发送“归队”后自动重新加入。`
+    return {
+      summary: `${subject} 人工接管中 · 原地保持`,
+      help: { title: '人工接管说明', text: '其余设备继续执行任务。向接管中的设备发送“归队”后，该设备将重新加入编组。' },
+    }
   }
   if (showingEscortAssembly.value) {
     const { ready, required } = escortProtectionCounts.value
-    return `近护设备已就位 ${ready}/${required} 台；保护形成前我方船保持待航，其余设备继续动态入列。`
+    return {
+      summary: `近护就位 ${ready}/${required} · 我方船待航`,
+      help: { title: '近护集结说明', text: '近护设备形成保护前，我方船保持待航，其余设备继续入列。' },
+    }
   }
   const blocker = String(missionMetrics.value.completionBlocker ?? '')
   if (blocker === 'INSUFFICIENT_ACTIVE_FORCE') {
@@ -397,22 +415,25 @@ const singleDeviceRuntimeNotice = computed(() => {
     const missingTypes = Array.isArray(missionMetrics.value.missingActiveDeviceTypes)
       ? missionMetrics.value.missingActiveDeviceTypes.join(' / ')
       : ''
-    return missingTypes
-      ? `剩余编组缺少 ${missingTypes}，任务保持运行；请让对应类型设备安全归队。`
-      : `剩余兵力低于最低要求，任务保持运行；请让至少 ${deficit} 台设备安全归队。`
+    return { summary: missingTypes
+      ? `任务运行中 · 缺少 ${missingTypes}，请让对应设备安全归队`
+      : `任务运行中 · 编组不足，请让至少 ${deficit} 台设备安全归队` }
   }
   const returning = Number(missionMetrics.value.returningDeviceCount ?? 0)
   const returned = Number(missionMetrics.value.returnedDeviceCount ?? 0)
   if (returning > 0) {
-    return `等待 ${returning} 台设备抵达返航点；返航尚未完成。`
+    return { summary: `${returning} 台返航中 · 尚未抵达` }
   }
   if (returned > 0) {
-    return `${returned} 台设备已返航并退出任务编组，不再阻塞任务成功。`
+    return {
+      summary: `${returned} 台已返航退出编组`,
+      help: { title: '返航说明', text: '已返航退出编组的设备不再影响任务完成判定。' },
+    }
   }
   if (blocker === 'OPERATOR_OVERRIDE') {
-    return '存在人工接管设备，请选择安全归队或独立返航。'
+    return { summary: '人工接管中，请选择安全归队或独立返航' }
   }
-  return ''
+  return null
 })
 let previousAlgorithmPoses: VirtualPoseStateMap = new Map()
 let algorithmPollTimer: number | null = null
@@ -1814,7 +1835,6 @@ watch((): WorkspaceHeaderState => ({
       title: '算法仿真',
       eyebrow: 'VIRTUAL FLEET / UNITY BRIDGE V3',
       showRefresh: false,
-      defaultSidebarCollapsed: true,
       hideSidebar: true,
       immersive: true,
     }"
@@ -1874,17 +1894,21 @@ watch((): WorkspaceHeaderState => ({
                     <option value="GB_SFLA_CS">GB-SFLA-CS 协同围捕</option>
                   </select>
                 </label>
-                <p class="vf-description">{{ algorithmDescription }}</p>
                 <label v-if="isEscortAlgorithm">敌船数量
                   <select v-model.number="commandTargetCount" :disabled="sceneLocked"><option :value="1">1 艘</option><option :value="2">2 艘</option></select>
                 </label>
                 <div class="vf-plan-summary">
-                  <strong v-if="isEscortAlgorithm">{{ scenarioPlan.protectedCount }} 护航目标 · {{ scenarioPlan.threatCount }} 敌船</strong>
-                  <strong v-else>{{ scenarioPlan.threatCount }} 艘围捕目标敌船</strong>
-                  <span>{{ state.uavCount }} UAV · {{ state.usvCount }} USV · 世界 {{ scenarioPlan.worldWidth }}×{{ scenarioPlan.worldHeight }} m</span>
-                  <small v-if="isEscortAlgorithm">规划预览 · 同时来袭 {{ scenarioPlan.simultaneousThreats }} 艘 · {{ scenarioPlan.realtimeTier === 'PHASE_TWO_REALTIME' ? '实时仿真' : '容量模式' }}</small>
-                  <small v-else>规划预览 · 自动拆分协同围捕编组 · {{ scenarioPlan.realtimeTier === 'PHASE_TWO_REALTIME' ? '实时仿真' : '容量模式' }}</small>
-                  <small>岸边出发 · 无人机从停机坪起飞 · 无人艇从泊位离港</small>
+                  <div class="vf-plan-heading">
+                    <strong v-if="isEscortAlgorithm">护航 {{ scenarioPlan.protectedCount }} 艘 · 敌船 {{ scenarioPlan.threatCount }} 艘</strong>
+                    <strong v-else>围捕 {{ scenarioPlan.threatCount }} 艘敌船</strong>
+                    <ContextHelp title="场景说明">
+                      <p>{{ algorithmDescription }}</p>
+                      <p>停机坪和岸边泊位各 3 个。无人机从停机坪起飞，无人艇从泊位离港。</p>
+                    </ContextHelp>
+                  </div>
+                  <span>{{ state.uavCount }} UAV · {{ state.usvCount }} USV · {{ scenarioPlan.worldWidth }} × {{ scenarioPlan.worldHeight }} m</span>
+                  <small v-if="isEscortAlgorithm">同时来袭 {{ scenarioPlan.simultaneousThreats }} 艘 · {{ scenarioPlan.realtimeTier === 'PHASE_TWO_REALTIME' ? '实时仿真' : '容量模式' }}</small>
+                  <small v-else>自动分组围捕 · {{ scenarioPlan.realtimeTier === 'PHASE_TWO_REALTIME' ? '实时仿真' : '容量模式' }}</small>
                 </div>
                 <div class="vf-two-col">
                   <label>UAV 数量
@@ -1903,7 +1927,7 @@ watch((): WorkspaceHeaderState => ({
                   </label>
                 </div>
                 <p v-if="state.uavCount > 3 || state.usvCount > 3" class="vf-note" role="status">
-                  原场景只有 3 个停机坪和 3 个岸边泊位，请将两类设备数量分别设为 1–3 台后生成场景。
+                  生成场景前，请将每类设备设为 1–3 台。
                 </p>
                 <div class="vf-actions">
                   <button class="vf-button primary" type="button" :disabled="sceneLocked || !unityReady || scenarioLoading" @click="generateScenario">
@@ -1978,7 +2002,7 @@ watch((): WorkspaceHeaderState => ({
               </select>
               <button type="button" aria-label="跟随设备" :title="cameraTargetDevice ? `持续跟随 ${cameraTargetDevice}` : '等待场景中的无人机或无人艇就绪'" :class="{ active: cameraMode === 'device-follow' }" :aria-pressed="cameraMode === 'device-follow'" :disabled="!cameraTargetDevice || !cameraControlsReady" @click="followSelectedDevice"><Eye :size="15" /><span>跟随设备</span></button>
               <button type="button" aria-label="全局视角" title="全局观察无人机与无人艇" :class="{ active: cameraMode === 'overview' }" :aria-pressed="cameraMode === 'overview'" :disabled="!cameraControlsReady" @click="setOverviewCamera"><Globe2 :size="15" /><span>全局视角</span></button>
-              <small class="vf-camera-status" :class="{ error: cameraFeedback }" role="status" aria-live="polite">{{ cameraStatus }}</small>
+              <small class="vf-camera-status" :class="{ error: cameraFeedback, 'is-repeated': cameraStatus === '全局视角' && !cameraFeedback }" role="status" aria-live="polite">{{ cameraStatus }}</small>
             </div>
           </div>
           </div>
@@ -1994,13 +2018,18 @@ watch((): WorkspaceHeaderState => ({
             <CommandGroupSummary :metrics="missionMetrics" />
             <div class="vf-live-strip">
             <span><i></i>阶段 <strong>{{ missionPhaseLabel }}</strong></span>
+            <div v-if="singleDeviceRuntimeNotice" class="vf-runtime-notice">
+              <span v-if="singleDeviceRuntimeNotice.summary" class="vf-return-notice">{{ singleDeviceRuntimeNotice.summary }}</span>
+              <ContextHelp v-if="singleDeviceRuntimeNotice.help" :title="singleDeviceRuntimeNotice.help.title">
+                <p>{{ singleDeviceRuntimeNotice.help.text }}</p>
+              </ContextHelp>
+            </div>
             <span>可见目标 <strong>{{ visibleTargetCount }}</strong></span>
             <span v-if="isCaptureAlgorithm">行动距离 <strong>{{ Number(missionMetrics.targetTravelDistanceM ?? 0).toFixed(0) }} m</strong></span>
             <span v-else>已捕获 <strong>{{ Number(missionMetrics.capturedThreatCount ?? 0) }}/{{ scenarioPlan.threatCount }}</strong></span>
             <span v-if="!isCaptureAlgorithm && postMissionFormationRequiredCount > 0">
               机动余量归队 <strong>{{ postMissionFormationReadyCount }}/{{ postMissionFormationRequiredCount }}</strong>
             </span>
-            <span v-if="singleDeviceRuntimeNotice" class="vf-return-notice">{{ singleDeviceRuntimeNotice }}</span>
             <div class="vf-target-legend" aria-label="敌我目标标识">
               <span v-if="isEscortAlgorithm" class="friendly"><i></i>我方护航船</span>
               <span class="hostile"><i></i>{{ isCaptureAlgorithm ? '围捕目标' : '敌方威胁船' }}</span>
@@ -2186,6 +2215,7 @@ watch((): WorkspaceHeaderState => ({
 .vf-voice-collapse { position: absolute; top: 18px; right: 12px; z-index: 3; }
 .vf-voice-collapse:focus-visible { outline: 2px solid #73e2cd; outline-offset: 3px; }
 .vf-live-strip .vf-return-notice { color: #ffcf72; }
+.vf-runtime-notice { display: inline-flex; flex: none; align-items: center; gap: 4px; }
 @media (max-width: 1500px) {
   .vf-workbench { --vf-left-width: 220px; --vf-right-width: 232px; gap: 9px; }
   .vf-workbench.left-collapsed { --vf-current-left: 42px; }

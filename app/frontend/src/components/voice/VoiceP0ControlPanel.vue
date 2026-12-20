@@ -4,6 +4,7 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, 
 import { storeToRefs } from 'pinia'
 import { isLocalVoiceSimulation, requiresVoiceConfirmation, voiceDeviceLabel } from '@/utils/voiceCommandSafety'
 import { AudioLines, Check, RefreshCw, ShieldCheck, X } from '@lucide/vue'
+import ContextHelp from '@/components/common/ContextHelp.vue'
 
 import {
   configureVoiceP0MockRuntime,
@@ -342,6 +343,12 @@ const refinedExecutionPhase = computed(() => {
 const heartbeatFresh = computed(() => {
   const heartbeat = context.value?.lastHeartbeatReceivedAt
   return !!heartbeat && now.value - Date.parse(heartbeat) <= 5000
+})
+const voiceContextNotice = computed(() => {
+  if (!props.runtimeHint.algorithmRunId) return props.sceneRequired ? '请先生成场景' : '正在加载实机任务'
+  if (!context.value) return props.sceneRequired ? '正在连接仿真场景' : '正在核对实机任务'
+  if (runtimeEnded.value) return props.sceneRequired ? '仿真已结束，请重新生成场景' : '任务已结束，等待新任务'
+  return ''
 })
 const presentationWaitExpired = computed(() => execution.value?.state === 'SUCCEEDED'
   && execution.value.presentationStatus === 'PENDING'
@@ -1232,13 +1239,25 @@ onBeforeUnmount(() => {
   >
     <header v-if="!compact" class="refined-head"><h2>语音控制</h2><AudioLines :size="20" aria-hidden="true" /></header>
     <div class="refined-content">
-      <p v-if="voiceP0MockEnabled" class="refined-notice">当前为本地演示模式，不连接真实设备。</p>
-      <p v-if="authStore.user?.role !== 'ADMIN'" class="refined-notice" role="alert">当前账号没有控制权限，请使用管理员账号。</p>
-      <p v-else-if="!runtimeHint.algorithmRunId" class="refined-notice" role="status">{{ sceneRequired ? '请先生成场景；后端准备成功后将自动连接语音控制。' : '无需生成场景即可录音和识别；正在加载真实任务上下文，连接后可预览并确认指令。' }}</p>
-      <p v-else-if="!context" class="refined-notice" role="status">{{ sceneRequired ? '正在核对当前场景的控制上下文；若连接失败，请重新连接。' : '正在核对真实任务控制上下文；录音和识别仍可使用。' }}</p>
-      <p v-else-if="runtimeEnded" class="refined-notice" role="status">{{ sceneRequired ? '本轮运行已结束，当前画面已保留。重新生成场景后可继续控制。' : '本轮任务已结束；仍可录音和识别，新任务上下文就绪后可继续控制。' }}</p>
-      <p v-else-if="!heartbeatFresh" class="refined-notice" role="status">设备连接暂时中断，恢复后可继续控制。</p>
-      <p v-if="recoveryPending" class="refined-notice" role="status">正在核对上一次请求，请稍候。</p>
+      <p v-if="voiceP0MockEnabled" class="refined-notice">本地演示 · 不连接实机</p>
+      <p v-if="authStore.user?.role !== 'ADMIN'" class="refined-notice" role="alert">语音控制需要管理员权限。</p>
+      <div v-else-if="voiceContextNotice" class="voice-connection">
+        <p class="refined-notice" role="status">
+          {{ voiceContextNotice }}<template v-if="!sceneRequired && (voiceP1PreparationEnabled || asrOnly) && !authStore.loading"> · 可录音识别</template>
+        </p>
+        <ContextHelp title="语音连接说明">
+          <template v-if="sceneRequired">
+            <p>在场景配置中生成场景。准备完成后，语音控制会自动连接。连接失败时可点击“重新连接”。</p>
+            <p>仿真结束后保留当前画面。重新生成场景即可开始下一轮。</p>
+          </template>
+          <template v-else>
+            <p>系统总览无需生成仿真场景。任务加载期间和结束后，已启用的录音识别仍可使用。</p>
+            <p v-if="!asrOnly">实机任务连接就绪后，可预览并确认任务指令。</p>
+          </template>
+        </ContextHelp>
+      </div>
+      <p v-else-if="!heartbeatFresh" class="refined-notice" role="status">设备连接中断，恢复后可继续控制。</p>
+      <p v-if="recoveryPending" class="refined-notice" role="status">正在核对上次请求…</p>
       <p v-else-if="responseUnknown" class="refined-notice" role="alert">上次请求结果尚未确认。请核对结果，不要重复下发指令。</p>
       <p v-else-if="!recoveryAvailable" class="refined-notice" role="alert">无法读取或保存指令恢复信息，已暂停下发。请检查浏览器存储后重新核对。</p>
 
@@ -1522,6 +1541,7 @@ onBeforeUnmount(() => {
 .refined-cancel:disabled,.refined-recovery:disabled { cursor:not-allowed; opacity:.45; }
 .refined-recovery { color:#73e2cd; }
 .refined-notice { margin:0; color:#dfbd85; font-size:11px; line-height:1.7; overflow-wrap:anywhere; }
+.voice-connection { display: flex; align-items: center; gap: 6px; }
 .refined-plan > .refined-notice { margin-top:11px; }
 .refined-notice.refined-error { color:#ffaaa2; }
 .refined-result { padding:13px; color:#d0e6e0; background:#122a2d; border:1px solid #345052; border-radius:9px; }

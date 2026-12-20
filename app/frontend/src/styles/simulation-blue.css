@@ -1,0 +1,190 @@
+/* The simulation shares the shell with overview. The active workspace owns
+   the teleported controls, while Unity's frame is mounted beside the shell. */
+#app .unified-workspace-shell.simulation-active {
+  --workspace-page-background: var(--ui-bg);
+  --workspace-panel-background: var(--ui-panel);
+  --workspace-console-background: var(--ui-panel);
+  --workspace-console-section-background: var(--ui-tile);
+  --workspace-toolbar-background: var(--ui-panel);
+  --workspace-footer-background: var(--ui-panel);
+  --workspace-panel-border: var(--ui-line);
+  --workspace-strong-border: var(--ui-line);
+  --workspace-text-primary: var(--ui-ink);
+  --workspace-text-muted: var(--ui-muted);
+  --workspace-accent: var(--ui-blue);
+  color-scheme: light;
+  color: var(--ui-ink);
+  accent-color: var(--ui-blue);
+  scrollbar-color: #adbdd4 transparent;
+
+  /* The node and voice details use the same tokens as the overview drawer. */
+  .shared-console-drawer {
+    --panel: var(--ui-panel);
+    --tile: var(--ui-tile);
+    --line: var(--ui-line);
+    --ink: var(--ui-ink);
+    --text: var(--ui-text);
+    --muted: var(--ui-muted);
+    --blue: var(--ui-blue);
+    --selected: var(--ui-selected);
+    --ok: var(--ui-ok);
+    --warn: var(--ui-warn);
+    --danger: var(--ui-danger);
+    box-shadow: inset 0 0 0 1px var(--ui-line);
+  }
+  :is(button, select, input, summary, textarea):focus-visible {
+    outline: 2px solid var(--ui-blue);
+    outline-offset: -2px;
+  }
+  .task-console-panel { color: var(--ui-ink); scrollbar-color: #adbdd4 transparent; }
+  :is(.task-console-head, .task-console-reopen, .task-console-section, .ncp-panel) {
+    color: var(--ui-ink);
+    border-color: var(--ui-line);
+    background: var(--ui-panel);
+  }
+  .task-console-head h3 { color: var(--ui-ink); }
+  :is(.task-console-head span, .task-console-section-meta, .task-console-section-arrow,
+      .ncp-meta, .ncp-arrow, .ncp-panels) { color: var(--ui-muted); }
+  :is(.task-console-section, .ncp-panel) > summary {
+    color: var(--ui-text);
+    border-color: var(--ui-line);
+    background: var(--ui-tile);
+  }
+  :is(.task-console-section-title, .ncp-title) svg { color: var(--ui-blue); }
+  :is(.task-console-section, .ncp-panel) > summary:hover,
+  :is(.task-console-section, .ncp-panel)[open] > summary,
+  .task-console-reopen:hover { color: var(--ui-blue); background: var(--ui-selected); }
+
+  /* Scenario settings and toolbar */
+  :is(.vf-scenario-body label, .vf-plan-summary span) { color: var(--ui-text); }
+  :is(.vf-scenario-body small, .vf-stage-head span, .vf-camera-status) {
+    color: var(--ui-muted);
+  }
+  .vf-plan-summary { background: var(--ui-tile); border-color: var(--ui-line); }
+  .vf-plan-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+  }
+  .vf-plan-heading strong { white-space: nowrap; }
+  .vf-actions .vf-button { min-height: 31px; font-size: 12px; }
+  :is(.vf-plan-summary strong, .vf-algorithm-name, .vf-action-message) { color: var(--ui-blue); }
+  :is(.vf-stage-head, .vf-view-toolbar) { background: transparent; border-color: var(--ui-line); }
+  .vf-stage-head h3 { color: var(--ui-ink); }
+  /* The toolbar is teleported outside the original .vf-balanced-page. */
+  .vf-camera-status { flex-basis: auto; }
+  .vf-camera-status.is-repeated { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .vf-camera-actions button { width: auto; padding-inline: 8px; }
+  .vf-camera-actions button span { display: inline; }
+  .vf-view-toolbar { max-width: 100%; flex-wrap: wrap; }
+  .vf-camera-actions { min-width: 0; row-gap: 2px; }
+  .vf-stage-head { padding-block: 5px; }
+  :is(.vf-error, .vf-camera-status.error) { color: var(--ui-danger); }
+  :is(.vf-note, .vf-return-notice) { color: var(--ui-warn); }
+  .vf-recovery-notice { color: var(--ui-warn); background: #fff2e3; border-color: #f4cda2; }
+  .vf-recovery-notice button { border-color: currentColor; }
+  :is(.vf-scenario-body input, .vf-scenario-body select, .vf-camera-actions select) {
+    color: var(--ui-ink);
+    background: white;
+    border-color: var(--ui-line);
+  }
+  :is(.task-console-head button, .vf-button, .vf-expand, .vf-camera-actions button) {
+    color: var(--ui-text);
+    border-color: var(--ui-line);
+    background: var(--ui-tile);
+  }
+  .vf-expand span { color: inherit; }
+  :is(.task-console-head button, .vf-button, .vf-expand, .vf-camera-actions button):enabled:hover,
+  .vf-camera-actions button.active {
+    color: var(--ui-blue);
+    border-color: #92adeb;
+    background: var(--ui-selected);
+  }
+  .vf-button:is(.primary, .success):enabled {
+    color: white;
+    border-color: var(--ui-blue);
+    background: var(--ui-blue);
+    &:hover { background: #193fb6; }
+  }
+  .vf-button.danger:enabled {
+    color: var(--ui-danger);
+    background: #fff0f1;
+    border-color: #f2adb5;
+    &:hover { background: #ffe0e3; border-color: #de7e87; }
+  }
+  :is(.vf-scenario-body input, .vf-scenario-body select, .vf-camera-actions select,
+      .vf-button, .vf-camera-actions button):disabled {
+    color: var(--ui-muted);
+    background: var(--ui-tile);
+    border-color: var(--ui-line);
+    opacity: .78;
+  }
+
+  /* Live telemetry and node cards */
+  .simulation-viewport-content.expanded {
+    background: var(--ui-panel);
+    border-color: var(--ui-line);
+    box-shadow: 0 0 0 100vmax #1724407a;
+  }
+  :is(.vf-live-strip, .command-groups, .vf-target-legend) {
+    background: var(--ui-panel);
+    border-color: var(--ui-line);
+    color: var(--ui-text);
+  }
+  .vf-live-strip strong { color: var(--ui-ink); }
+  .vf-live-strip > .ui-help-trigger { min-height: 24px; padding-block: 2px; }
+  .vf-live-strip > span > i { background: var(--ui-ok); box-shadow: none; }
+  :is(.vf-target-legend .friendly, .group-team strong) { color: var(--ui-warn); }
+  .vf-target-legend .hostile { color: var(--ui-danger); }
+  .group-heading { color: var(--ui-blue); }
+  :is(.group-heading small, .cnv-heading-title > span, .cnv-state, .cnv-empty,
+      .cnv-type, .cnv-view-icon) { color: var(--ui-muted); }
+  .cnv-bar { color: var(--ui-ink); }
+  .cnv-card {
+    --device-color: var(--ui-blue);
+    color: var(--ui-ink);
+    background: var(--ui-tile);
+    border-color: var(--ui-line);
+    &.usv { --device-color: #326a89; }
+    &:enabled:hover { background: #ebf1ff; border-color: #92adeb; }
+    &:is(.selected, .following) {
+      background: var(--ui-selected);
+      border-color: var(--ui-blue);
+      box-shadow: none;
+    }
+    &:disabled { opacity: .82; }
+  }
+  .cnv-card-heading > strong { color: var(--ui-ink); }
+  .cnv-view-icon.active { color: var(--ui-blue); }
+  .cnv-state.online { color: var(--ui-ok); }
+  .cnv-state.delayed { color: var(--ui-warn); }
+  .cnv-state.offline { color: var(--ui-danger); }
+}
+
+#app .simulation-runtime-host.active {
+  :is(.unity-webgl-overlay, .recovery-mask) {
+    background: #fcfcfdf5;
+    color: var(--ui-text);
+    strong { color: var(--ui-ink); }
+    span { color: var(--ui-muted); }
+    button { color: white; background: var(--ui-blue); border-color: var(--ui-blue); }
+  }
+  .unity-webgl-overlay.error :is(p, strong) { color: var(--ui-danger); }
+  .simulation-load-progress { accent-color: var(--ui-blue); }
+  .tactical-notice-stack article {
+    --notice-color: var(--ui-blue);
+    background: #fcfcfdf7;
+    color: var(--ui-text);
+    border-color: var(--ui-line);
+    border-left-color: var(--notice-color);
+    box-shadow: var(--ui-shadow);
+    &.event-attack-intent-confirmed { --notice-color: var(--ui-warn); }
+    &.event-escape-intent-confirmed { --notice-color: var(--ui-danger); }
+    i { background: var(--notice-color); box-shadow: none; }
+    strong { color: var(--ui-ink); }
+    span { color: var(--ui-text); }
+    b { color: var(--ui-warn); }
+  }
+}

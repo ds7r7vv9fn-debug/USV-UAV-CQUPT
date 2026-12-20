@@ -111,7 +111,7 @@ async function submitLogin() {
   place-items: center;
   padding: 28px;
   overflow: hidden;
-  background-color: #10262f;
+  background-color: #182441;
   background-position: center;
   background-size: cover;
 }
@@ -120,8 +120,8 @@ async function submitLogin() {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(180deg, rgba(4, 17, 23, 0.28), rgba(4, 17, 23, 0.48)),
-    linear-gradient(90deg, rgba(4, 17, 23, 0.2), rgba(4, 17, 23, 0.38));
+    linear-gradient(180deg, rgba(13, 32, 68, 0.28), rgba(13, 32, 68, 0.48)),
+    linear-gradient(90deg, rgba(13, 32, 68, 0.2), rgba(13, 32, 68, 0.38));
   content: "";
 }
 
@@ -129,11 +129,12 @@ async function submitLogin() {
   position: relative;
   z-index: 1;
   width: min(100%, 420px);
+  --el-border-radius-base: 7px;
   padding: 30px 32px 32px;
-  color: #172126;
-  background: rgba(248, 251, 251, 0.96);
+  color: var(--ui-ink);
+  background: rgba(252, 253, 255, 0.97);
   border: 1px solid rgba(255, 255, 255, 0.62);
-  border-radius: 8px;
+  border-radius: 14px;
   box-shadow: 0 26px 80px rgba(1, 13, 18, 0.42);
   backdrop-filter: blur(16px);
 }
@@ -150,9 +151,9 @@ async function submitLogin() {
   width: 40px;
   height: 40px;
   place-items: center;
-  color: #08252c;
-  background: #62d6c4;
-  border-radius: 6px;
+  color: white;
+  background: var(--ui-blue);
+  border-radius: 10px;
 }
 
 .login-brand strong,
@@ -162,13 +163,13 @@ async function submitLogin() {
 }
 
 .login-brand strong {
-  color: #18282d;
+  color: var(--ui-ink);
   font-size: 15px;
 }
 
 .login-brand small {
   margin-top: 2px;
-  color: #72858a;
+  color: var(--ui-muted);
   font-size: 11px;
 }
 
@@ -179,14 +180,14 @@ async function submitLogin() {
 
 .login-heading p {
   margin: 0 0 9px;
-  color: #218d7c;
+  color: var(--ui-blue);
   font-size: 11px;
   font-weight: 700;
 }
 
 .login-heading h1 {
   margin: 0;
-  color: #15252a;
+  color: var(--ui-ink);
   font-size: 26px;
   line-height: 1.25;
 }
@@ -194,7 +195,7 @@ async function submitLogin() {
 .login-heading span {
   display: block;
   margin-top: 9px;
-  color: #718287;
+  color: var(--ui-muted);
   font-size: 12px;
 }
 
@@ -205,7 +206,7 @@ async function submitLogin() {
 
 .login-panel label {
   margin-top: 5px;
-  color: #34484e;
+  color: var(--ui-text);
   font-size: 13px;
   font-weight: 600;
 }

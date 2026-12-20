@@ -9,10 +9,13 @@ import WorkspaceViewportShell from '@/components/workspace/WorkspaceViewportShel
 withDefaults(defineProps<{
   activeWorkspace: 'overview' | 'simulation'
   simulationMounted?: boolean
+  overviewConsoleOpen?: boolean
 }>(), {
   simulationMounted: false,
+  overviewConsoleOpen: true,
 })
 
+defineEmits<{ closeOverviewConsole: [] }>()
 const consoleCollapsed = ref(false)
 </script>
 
@@ -21,15 +24,20 @@ const consoleCollapsed = ref(false)
     class="unified-workspace-shell unified-workspace-contract overview-workspace-stack"
     :class="{
       'simulation-active': activeWorkspace === 'simulation',
-      'console-collapsed': consoleCollapsed,
+      'console-collapsed': activeWorkspace === 'simulation' && consoleCollapsed,
+      'overview-docked': activeWorkspace === 'overview' && overviewConsoleOpen,
     }"
     data-workspace-shell-contract="v1"
   >
     <div class="unified-workspace-grid">
-      <aside class="shared-console-drawer" :class="{ collapsed: consoleCollapsed }">
+      <button v-if="activeWorkspace === 'overview' && overviewConsoleOpen"
+        class="overview-drawer-shade" type="button" aria-label="关闭任务控制台" tabindex="-1"
+        @click="$emit('closeOverviewConsole')" />
+      <aside class="shared-console-drawer" :id="activeWorkspace === 'overview' ? 'overview-console-dock' : undefined"
+        :class="{ collapsed: activeWorkspace === 'simulation' && consoleCollapsed }">
         <TaskConsoleShell
-          :collapsed="consoleCollapsed"
-          @collapse="consoleCollapsed = true"
+          :collapsed="activeWorkspace === 'simulation' && consoleCollapsed"
+          @collapse="activeWorkspace === 'overview' ? $emit('closeOverviewConsole') : consoleCollapsed = true"
           @expand="consoleCollapsed = false"
         >
           <div id="shared-workspace-console-content" class="shared-console-content-target" />

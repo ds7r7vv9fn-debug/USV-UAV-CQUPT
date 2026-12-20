@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { localEdition } from '@/portable/edition'
+import ContextHelp from '@/components/common/ContextHelp.vue'
 import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { Pencil, Plus, Trash2 } from '@lucide/vue'
@@ -256,9 +258,9 @@ onBeforeUnmount(() => monitoringStore.disconnectEvents())
 
     <el-alert
       v-if="deviceStore.error"
-      title="设备数据加载失败"
-      :description="deviceStore.error"
-      type="error"
+      :title="localEdition ? '连接平台并登录后可查看设备' : '设备数据加载失败'"
+      :description="localEdition ? undefined : deviceStore.error"
+      :type="localEdition ? 'info' : 'error'"
       show-icon
       :closable="false"
       class="section-alert"
@@ -267,36 +269,33 @@ onBeforeUnmount(() => monitoringStore.disconnectEvents())
     <section class="page-metric-grid">
       <article class="console-stat-card">
         <span>设备总数</span>
-        <strong>{{ deviceStore.total }}</strong>
-        <small>平台登记设备</small>
+        <strong>{{ localEdition ? '—' : deviceStore.total }}</strong>
       </article>
       <article class="console-stat-card">
         <span>在线设备</span>
-        <strong>{{ onlineCount }}</strong>
-        <small>实时状态优先</small>
+        <strong>{{ localEdition ? '—' : onlineCount }}</strong>
       </article>
       <article class="console-stat-card warning">
         <span>待检查</span>
-        <strong>{{ attentionCount }}</strong>
-        <small>离线、维护或未知</small>
+        <strong>{{ localEdition ? '—' : attentionCount }}</strong>
       </article>
       <article class="console-stat-card">
         <span>桥接节点</span>
-        <strong>{{ bridgeNodeCount }}</strong>
-        <small>ROS / Unity</small>
+        <strong>{{ localEdition ? '—' : bridgeNodeCount }}</strong>
       </article>
     </section>
 
     <section class="console-panel table-panel">
       <div class="panel-heading">
-        <div>
-          <h2>设备列表</h2>
-          <p>统一维护真实/登记设备状态；Unity 虚拟场景设备不计入在线数量。</p>
-        </div>
-        <el-tag effect="plain">共 {{ deviceStore.total }} 个</el-tag>
+        <h2>设备列表</h2>
+        <ContextHelp title="设备统计口径">
+          <p><strong>统计范围</strong>设备总数包含所有登记设备。在线、待检查和桥接节点只统计当前页。</p>
+          <p><strong>在线与待检查</strong>优先采用实时状态。Unity 虚拟场景设备不计入在线数，未在线的设备列为待检查。</p>
+          <p><strong>桥接节点</strong>包括 ROS 和 Unity 节点。</p>
+        </ContextHelp>
       </div>
 
-      <el-table v-loading="deviceStore.loading" :data="deviceStore.records" class="console-table">
+      <el-table v-loading="deviceStore.loading" :data="deviceStore.records" class="console-table" :empty-text="localEdition ? '本地版未连接平台' : undefined">
         <el-table-column label="设备编号" min-width="210">
           <template #default="{ row }">
             <div class="asset-name-cell">
@@ -344,7 +343,7 @@ onBeforeUnmount(() => monitoringStore.disconnectEvents())
         </el-table-column>
       </el-table>
 
-      <div class="table-footer">
+      <div v-if="!localEdition" class="table-footer">
         <el-pagination
           popper-class="device-management-popper"
           background
@@ -422,3 +421,33 @@ onBeforeUnmount(() => monitoringStore.disconnectEvents())
     </el-dialog>
   </ConsoleLayout>
 </template>
+
+<style scoped>
+.page-metric-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.console-stat-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 58px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--ui-line);
+  border-radius: 8px;
+}
+.console-stat-card span { font-size: 13px; color: var(--ui-text); }
+.console-stat-card strong { margin: 0; font-size: 22px; font-variant-numeric: tabular-nums; }
+.console-stat-card:first-child strong { color: var(--ui-blue); }
+.console-stat-card.warning strong { color: var(--ui-warn); }
+.table-panel { margin-top: 0; padding: 12px 14px; }
+.panel-heading { align-items: center; margin-bottom: 10px; }
+.panel-heading h2 { font-size: 16px; }
+@container workspace (width < 610px) {
+  .page-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .console-stat-card { min-height: 44px; padding: 7px 10px; }
+  .console-stat-card strong { font-size: 18px; }
+  .table-panel { padding-inline: 8px; }
+}
+</style>

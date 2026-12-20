@@ -1,9 +1,14 @@
 <script setup lang="ts">
+import { localEdition, offlineMessage } from '@/portable/edition'
+import ContextHelp from '@/components/common/ContextHelp.vue'
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import ConsoleLayout from '@/components/layout/ConsoleLayout.vue'
 const canvas=ref<HTMLCanvasElement|null>(null), connected=ref(false), error=ref(''), receiveHz=ref(0), sourceHz=ref(0), renderHz=ref(0), points=ref(0), sourcePoints=ref(0), kbps=ref(0), age=ref(0), sequence=ref(0)
 const range=ref(25), pointSize=ref(3), history=ref(.5), grid=ref(true), paused=ref(false)
-const status=computed(()=>error.value||(!connected.value?'正在连接点云通道':age.value>1500?'雷达数据中断':'实时点云在线'))
+const receivedFrame=ref(false)
+const fresh=computed(()=>connected.value && receivedFrame.value && !error.value && age.value <= 1500)
+const status=computed(()=>error.value || (!connected.value ? '正在连接点云通道' : !receivedFrame.value
+  ? '等待首帧' : !fresh.value ? '雷达数据中断' : paused.value ? '显示已冻结' : '正在接收点云'))
 let socket:WebSocket|null=null, retry=0, animation=0, timer=0, disposed=false, lastFrame=0, received:number[]=[], bytes:{t:number,n:number}[]=[]
 let yaw=-.8,pitch=.65,distance=22,panX=0,panY=0,panZ=0,drag=false,lastX=0,lastY=0,button=0
 let gl:WebGLRenderingContext|null=null, program:WebGLProgram|null=null, buffer:WebGLBuffer|null=null, resize:ResizeObserver|null=null
@@ -24,14 +29,16 @@ async function decode(data:ArrayBuffer){
   const input=new DataView(raw),xyz=new Float32Array(n*3)
   for(let i=0;i<n*3;i++)xyz[i]=input.getInt16(i*2,true)*.01
   const now=performance.now();lastFrame=now;received.push(now);bytes.push({t:now,n:data.byteLength});sequence.value=seq;sourceHz.value=view.getFloat32(12,true);sourcePoints.value=n
+  receivedFrame.value=true;age.value=0
   if(!paused.value){clouds.push({t:now,xyz});dirty=true} error.value=''
  }catch(e){error.value=e instanceof Error?e.message:'点云解码失败'}
  finally{decoding=false;const next=pending;pending=null;if(next&&!disposed)void decode(next)}
 }
 function connect(){
+ if(localEdition){error.value=offlineMessage;return}
  if(disposed)return
  socket=new WebSocket(`${location.protocol==='https:'?'wss:':'ws:'}//${location.host}/api/lidar/stream`);socket.binaryType='arraybuffer'
- socket.onopen=()=>{connected.value=true;error.value=''}
+ socket.onopen=()=>{connected.value=true;receivedFrame.value=false;error.value=''}
  socket.onmessage=e=>{if(e.data instanceof ArrayBuffer)void decode(e.data)}
  socket.onerror=()=>{error.value='点云链路连接失败，正在重连'}
  socket.onclose=()=>{connected.value=false;if(!disposed)retry=window.setTimeout(connect,2000)}
@@ -64,20 +71,59 @@ onMounted(()=>{try{setup();connect()}catch(e){error.value=String(e)}timer=window
 onBeforeUnmount(()=>{disposed=true;socket?.close();clearTimeout(retry);clearInterval(timer);cancelAnimationFrame(animation);resize?.disconnect();if(gl){gl.deleteBuffer(buffer);gl.deleteProgram(program)}})
 </script>
 <template>
- <ConsoleLayout title="三维激光点云" eyebrow="MID-360S · LIVE POINT CLOUD" :show-refresh="false">
- <template #actions><span class="badge" :class="{online:connected&&age<1500}">{{ connected&&age<1500?'● LIVE':'○ WAITING' }} · {{status}}</span></template>
+ <ConsoleLayout title="三维激光点云" eyebrow="MID-360S · POINT CLOUD" :show-refresh="false">
+ <template #actions><span class="badge" :class="{online:fresh && !paused}">{{ fresh && !paused?'●':'○' }} {{status}}</span></template>
  <section class="viewer">
   <header class="toolbar"><div><b>LIVOX MID-360S</b><small>船体坐标系 · base_link · 距离着色</small></div><div class="buttons"><button @click="paused=!paused">{{paused?'继续显示':'冻结视图'}}</button><button @click="top">俯视</button><button @click="reset">重置视角</button></div></header>
   <div class="stage"><canvas ref="canvas" aria-label="MID360S实时三维点云，按距离着色" @pointerdown="down" @pointermove="move" @pointerup="drag=false" @pointercancel="drag=false" @wheel.prevent="wheel" @contextmenu.prevent @dblclick="reset"/>
-   <aside class="stats"><span class="kicker">REALTIME TELEMETRY</span><dl><div><dt>船端点云出帧</dt><dd>{{sourceHz.toFixed(1)}} <small>Hz</small></dd></div><div><dt>接收帧率</dt><dd :class="{good:receiveHz>0&&receiveHz>=sourceHz*.75}">{{receiveHz.toFixed(1)}} <small>Hz</small></dd></div><div><dt>画面渲染</dt><dd>{{renderHz}} <small>FPS</small></dd></div><div><dt>当前帧点数</dt><dd>{{sourcePoints.toLocaleString()}}</dd></div><div><dt>累计显示点数</dt><dd>{{points.toLocaleString()}}</dd></div><div><dt>压缩数据速率</dt><dd>{{(kbps/1000).toFixed(2)}} <small>Mbps</small></dd></div><div><dt>最后接收距今</dt><dd>{{age>9999?'--':Math.round(age)}} <small>ms</small></dd></div></dl><span class="frame">FRAME {{sequence}}</span></aside>
-   <div v-if="age>2000" class="empty">{{lastFrame?'点云数据已中断':'等待真实雷达点云'}}<small>机载电脑 → 31 → 语义链路 → 32 → 地面端</small></div>
+   <aside class="stats">
+     <span class="kicker">{{ fresh ? '点云接收统计' : '点云状态' }}</span>
+     <dl>
+       <div><dt>船端点云出帧</dt><dd>{{ fresh && Number.isFinite(sourceHz) && sourceHz > 0 ? sourceHz.toFixed(1) : '—' }} <small>Hz</small></dd></div>
+       <div><dt>接收帧率</dt><dd :class="{good:fresh && receiveHz>0 && receiveHz>=sourceHz*.75}">{{ fresh && Number.isFinite(receiveHz) ? receiveHz.toFixed(1) : '—' }} <small>Hz</small></dd></div>
+       <div><dt>本地渲染</dt><dd>{{renderHz}} <small>FPS</small></dd></div>
+       <div><dt>接收帧点数</dt><dd>{{fresh ? sourcePoints.toLocaleString() : '—'}}</dd></div>
+       <div><dt>显示点数</dt><dd>{{points ? points.toLocaleString() : '—'}}</dd></div>
+       <div><dt>压缩数据速率</dt><dd>{{fresh ? (kbps/1000).toFixed(2) : '—'}} <small>Mbps</small></dd></div>
+       <div><dt>最后接收距今</dt><dd>{{!receivedFrame || age>9999?'—':Math.round(age)}} <small>ms</small></dd></div>
+     </dl>
+     <span class="frame">FRAME {{fresh ? sequence : '—'}}</span>
+   </aside>
+   <div v-if="!fresh" class="empty">{{localEdition ? '连接平台后查看点云' : receivedFrame ? '点云数据已中断' : '暂无点云数据'}}</div>
    <div class="axis"><b style="color:#ff6c62">X</b> · <b style="color:#91ef76">Y</b> · <b style="color:#63c5ff">Z↑</b><small>单位 m · 网格间隔 2 m</small></div>
    <div class="legend"><span>距离 / RANGE</span><i/><div><b>0 m</b><b>{{range}} m</b></div></div>
   </div>
-  <footer class="controls"><label>点大小 <input v-model.number="pointSize" type="range" min="1" max="8" step=".5"/>{{pointSize}}</label><label>距离色标 <select v-model.number="range"><option :value="10">10 m</option><option :value="25">25 m</option><option :value="50">50 m</option><option :value="100">100 m</option></select></label><label>点云保留 <select v-model.number="history"><option :value=".1">0.1秒</option><option :value=".5">0.5秒</option><option :value="1">1秒</option><option :value="2">2秒</option></select></label><label><input v-model="grid" type="checkbox"/>地面网格</label><span>左键旋转 · 右键平移 · 滚轮缩放 · 双击复位</span></footer>
- </section><p class="note">MID-360S 实测点云 · 船端合帧去重 · 每帧最多传输 1,200 点</p>
+  <footer class="controls"><label>点大小 <input v-model.number="pointSize" type="range" min="1" max="8" step=".5"/>{{pointSize}}</label><label>距离色标 <select v-model.number="range"><option :value="10">10 m</option><option :value="25">25 m</option><option :value="50">50 m</option><option :value="100">100 m</option></select></label><label>点云保留 <select v-model.number="history"><option :value=".1">0.1秒</option><option :value=".5">0.5秒</option><option :value="1">1秒</option><option :value="2">2秒</option></select></label><label><input v-model="grid" type="checkbox"/>地面网格</label>
+    <ContextHelp title="雷达点云说明">
+      <p><strong>调整视角</strong>左键拖动旋转，右键拖动平移，滚轮缩放，双击复位。</p>
+      <p><strong>点云显示</strong>船端合帧去重，每帧最多传输 1,200 点。颜色表示距离，地面网格间隔为 2 m。</p>
+      <p><strong>传输路径</strong>机载电脑 → 31 → 语义链路 → 32 → 地面端。</p>
+    </ContextHelp>
+  </footer>
+ </section>
+
  </ConsoleLayout>
 </template>
 <style scoped>
-.viewer{height:calc(100vh - 175px);min-height:520px;border:1px solid #21444c;border-radius:16px;overflow:hidden;background:#061018;display:flex;flex-direction:column}.toolbar{display:flex;justify-content:space-between;align-items:center;padding:18px 22px;background:#0a1c24;border-bottom:1px solid #203b43}.toolbar b{font-size:17px;letter-spacing:1px;color:#ddf6f5}.toolbar small{display:block;color:#73979e;margin-top:5px}.buttons{display:flex;gap:8px}button,select{background:#102b34;color:#bde9e8;border:1px solid #30535c;border-radius:6px;padding:8px 12px;cursor:pointer}button:hover{border-color:#4bdac8}.stage{position:relative;flex:1;min-height:0}canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}.stats{position:absolute;top:20px;left:20px;width:206px;padding:17px;background:#071b24df;border:1px solid #22454d;border-radius:10px;pointer-events:none}.kicker{font-size:10px;letter-spacing:1.8px;color:#6fe1dc}.stats dl{margin:14px 0}.stats dl div{display:flex;justify-content:space-between;margin:11px 0;align-items:center}.stats dt{font-size:12px;color:#86a6ad}.stats dd{margin:0;color:#e2eeee;font-variant-numeric:tabular-nums}.stats small{font-size:10px;color:#78949b}.stats .good{color:#62ecc1}.frame{font-size:10px;letter-spacing:1.5px;color:#6b9099}.axis{position:absolute;bottom:20px;left:22px;font-size:15px}.axis small{display:block;color:#62858e;font-size:11px;margin-top:6px}.legend{position:absolute;bottom:22px;right:22px;width:190px;font-size:10px;letter-spacing:1px;color:#b6d4da}.legend i{display:block;height:7px;margin:8px 0;border-radius:4px;background:linear-gradient(90deg,#1accff,#80ff4c,#ff401f)}.legend div{display:flex;justify-content:space-between;font-weight:normal}.controls{display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:14px 20px;background:#0a1c24;border-top:1px solid #203b43;color:#9ab6bc;font-size:12px}.controls label{display:flex;align-items:center;gap:8px}.controls input[type=range]{width:80px;accent-color:#4edccc}.controls span{margin-left:auto;font-size:11px;color:#62838c}.controls select{padding:5px}.empty{position:absolute;top:48%;left:50%;transform:translate(-50%,-50%);color:#9eb8c0;text-align:center;pointer-events:none}.empty small{display:block;margin-top:12px;font-size:11px;color:#51747e}.badge{color:#e1b86d;padding:8px 12px;border:1px solid #28454e;border-radius:7px;font-size:12px}.badge.online{color:#67e4b6}.note{font-size:11px;color:#658790;margin:10px 2px}@media(max-width:1000px){.controls{gap:10px}.stats{width:170px;padding:12px}.viewer{height:calc(100vh - 160px)}.controls span{display:none}}
+.viewer{height:calc(100vh - 175px);min-height:520px;border:1px solid var(--ui-line);border-radius:10px;overflow:hidden;background:#061018;display:flex;flex-direction:column}.toolbar{display:flex;justify-content:space-between;align-items:center;padding:18px 22px;background:var(--ui-panel);border-bottom:1px solid var(--ui-line)}.toolbar b{font-size:17px;letter-spacing:1px;color:var(--ui-ink)}.toolbar small{display:block;color:var(--ui-muted);margin-top:5px}.buttons{display:flex;gap:8px}button,select{background:var(--ui-tile);color:var(--ui-text);border:1px solid var(--ui-line);border-radius:6px;padding:8px 12px;cursor:pointer}button:hover{color:var(--ui-blue);background:var(--ui-selected);border-color:var(--ui-blue)}.stage{position:relative;flex:1;min-height:0}canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}.stats{position:absolute;top:20px;left:20px;width:206px;padding:17px;background:#fcfcfdf2;border:1px solid var(--ui-line);border-radius:10px;pointer-events:none}.kicker{font-size:10px;letter-spacing:1.8px;color:var(--ui-blue)}.stats dl{margin:14px 0}.stats dl div{display:flex;justify-content:space-between;margin:11px 0;align-items:center}.stats dt{font-size:12px;color:var(--ui-muted)}.stats dd{margin:0;color:var(--ui-ink);font-variant-numeric:tabular-nums}.stats small{font-size:10px;color:var(--ui-muted)}.stats .good{color:var(--ui-ok)}.frame{font-size:10px;letter-spacing:1.5px;color:var(--ui-muted)}.axis{color:#d6e2f0;position:absolute;bottom:20px;left:22px;font-size:15px}.axis small{display:block;color:#adc5db;font-size:11px;margin-top:6px}.legend{position:absolute;bottom:22px;right:22px;width:190px;font-size:10px;letter-spacing:1px;color:#b6d4da}.legend i{display:block;height:7px;margin:8px 0;border-radius:4px;background:linear-gradient(90deg,#1accff,#80ff4c,#ff401f)}.legend div{display:flex;justify-content:space-between;font-weight:normal}.controls{display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:14px 20px;background:var(--ui-panel);border-top:1px solid var(--ui-line);color:var(--ui-text);font-size:12px}.controls label{display:flex;align-items:center;gap:8px}.controls input[type=range]{width:80px;accent-color:var(--ui-blue)}.controls select{padding:5px}.empty{position:absolute;top:48%;left:50%;transform:translate(-50%,-50%);color:#d6e2f0;text-align:center;pointer-events:none}.empty small{display:block;margin-top:12px;font-size:11px;color:#adc5db}.badge{color:var(--ui-warn);padding:8px 12px;border:1px solid var(--ui-line);border-radius:7px;font-size:12px}.badge.online{color:var(--ui-ok)}@media(max-width:1000px){.controls{gap:10px}.stats{width:170px;padding:12px}.viewer{height:calc(100vh - 160px)}}
+.viewer, .stats { box-shadow: var(--ui-shadow); }
+.controls input[type='checkbox'] { accent-color: var(--ui-blue); }
+.badge { background: #fff2e3; border-color: #f4cda2; }
+.badge.online { background: #e8f7f0; border-color: #b5ddca; }
+.buttons button { min-height: 32px; padding: 6px 10px; font-size: 13px; }
+.buttons button:first-child { background: var(--ui-blue); color: #fff; border-color: var(--ui-blue); }
+.buttons button:first-child:hover { background: #193fb6; }
+.viewer :focus-visible { outline: 2px solid var(--ui-blue); outline-offset: 2px; }
+@container workspace (max-width: 620px) {
+  .viewer { min-height: 640px; }
+  .toolbar, .buttons { flex-wrap: wrap; gap: 8px; }
+  .toolbar, .controls { padding: 12px; }
+  .stats { inset: 12px 12px auto; width: auto; padding: 9px 12px; }
+  .stats dl { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px 12px; margin: 8px 0; }
+  .stats dl div { margin: 0; }
+  .stats dd { font-size: 12px; }
+  .empty { width: 92%; top: 64%; }
+  .axis { left: 12px; }
+  .legend { right: 12px; max-width: 38%; }
+}
 </style>
